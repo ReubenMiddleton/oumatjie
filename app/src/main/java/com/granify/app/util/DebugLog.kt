@@ -2,6 +2,7 @@ package com.granify.app.util
 
 import android.util.Log
 import com.granify.app.BuildConfig
+import retrofit2.HttpException
 
 /**
  * Debug-build-only diagnostic logging for failures the app deliberately swallows.
@@ -28,4 +29,54 @@ internal fun logSwallowed(tag: String, what: String, cause: Throwable) {
     if (BuildConfig.DEBUG) {
         Log.w(tag, "Swallowed a failure: $what", cause)
     }
+}
+
+/**
+ * Builds the log line for a swallowed failure from values that cannot carry private data:
+ * the exception's class name and, when the failure carries one, its numeric HTTP status
+ * code. Deliberately excludes the message, cause chain and stack trace — a Throwable's own
+ * text can carry Gmail request URLs, local file paths, response excerpts, attachment file
+ * names or account identifiers, none of which may reach the log.
+ *
+ * Returns null when [coroutineStillActive] is false: the operation's coroutine was
+ * cancelled, so any late failure is the cancellation surfacing (often as an unrelated
+ * IOException from the interrupted call) and must not be reported as a real failure.
+ *
+ * Kept free of Android and BuildConfig dependencies so unit tests can assert exactly what
+ * would be logged.
+ */
+internal fun swallowedFailureLogLine(
+    what: String,
+    failure: Throwable,
+    coroutineStillActive: Boolean,
+): String? {
+    if (!coroutineStillActive) return null
+    val httpStatus = (failure as? HttpException)?.code()
+    return buildString {
+        append("Swallowed a failure: ")
+        append(what)
+        append(" [exception=")
+        append(failure::class.java.name)
+        if (httpStatus != null) {
+            append(" http=")
+            append(httpStatus)
+        }
+        append(']')
+    }
+}
+
+/**
+ * Debug-build-only sibling of [logSwallowed] for callers that cannot safely pass a raw
+ * Throwable — e.g. attachment failures whose exception text may carry Gmail identifiers,
+ * local paths or response excerpts. Logs exactly what [swallowedFailureLogLine] returns:
+ * a classification, never the exception itself.
+ */
+internal fun logSwallowedClassified(
+    tag: String,
+    what: String,
+    failure: Throwable,
+    coroutineStillActive: Boolean,
+) {
+    if (!BuildConfig.DEBUG) return
+    swallowedFailureLogLine(what, failure, coroutineStillActive)?.let { Log.w(tag, it) }
 }

@@ -12,6 +12,7 @@ import com.granify.app.data.categories.CategoryAssigner
 import com.granify.app.data.categories.MailCategory
 import com.granify.app.data.isOpenablePdf
 import com.granify.app.data.senders.KnownSendersRepository
+import com.granify.app.util.logSwallowedClassified
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -24,7 +25,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 
 sealed interface ScamCheckUiState {
     data object Idle : ScamCheckUiState
@@ -271,6 +274,18 @@ class MailViewModel(
                     _openDocumentEvents.send(uriString)
                 }
                 .onFailureIgnoringCancellation { failure ->
+                    // Logged as a classification only, never the raw Throwable: an
+                    // exception's own text can carry Gmail request URLs, local paths,
+                    // response excerpts or attachment file names (see DebugLog). And logged
+                    // only while this coroutine is still active — once closeMessage
+                    // cancels an in-flight download, any late failure is the cancellation
+                    // surfacing, not a real attachment failure.
+                    logSwallowedClassified(
+                        LOG_TAG,
+                        "could not open an attachment",
+                        failure,
+                        coroutineContext.isActive,
+                    )
                     _state.update { state ->
                         state.copy(
                             downloadingAttachmentId = null,
@@ -346,6 +361,7 @@ class MailViewModel(
         }
 
     companion object {
+        private const val LOG_TAG = "MailViewModel"
         private const val CHECK_FAILED_MESSAGE = "We could not check for new mail. Please try again."
 
         fun factory(
