@@ -377,7 +377,8 @@ class MailViewModelReconnectTest {
 
     @Test
     fun loadInbox_whenNoListedMessageCouldBeRead_isAnErrorNotAnEmptyInbox() = runTest {
-        val repository = FakeMailRepository().apply { inboxLoad = InboxLoad(emptyList(), isComplete = false) }
+        val repository = FakeMailRepository()
+        repository.inboxLoad = InboxLoad(emptyList(), listedIds = listOf("unreadable"))
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
 
         viewModel.loadInbox()
@@ -437,7 +438,7 @@ class MailViewModelReconnectTest {
 
     @Test
     fun refreshNeedingReconnect_ofAnEmptyInbox_stopsCallingItEmpty() = runTest {
-        val repository = FakeMailRepository().apply { inboxLoad = InboxLoad(emptyList(), isComplete = true) }
+        val repository = FakeMailRepository().apply { inboxLoad = InboxLoad(emptyList()) }
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
         viewModel.loadInbox()
         assertTrue(viewModel.state.value.isWholeInbox)
@@ -450,7 +451,7 @@ class MailViewModelReconnectTest {
 
     @Test
     fun reloadNeedingReconnect_ofAnEmptyInbox_stopsCallingItEmpty() = runTest {
-        val repository = FakeMailRepository().apply { inboxLoad = InboxLoad(emptyList(), isComplete = true) }
+        val repository = FakeMailRepository().apply { inboxLoad = InboxLoad(emptyList()) }
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
         viewModel.loadInbox()
         assertTrue(viewModel.state.value.isWholeInbox)
@@ -489,7 +490,7 @@ class MailViewModelReconnectTest {
             bodyParagraphs = listOf("Body"),
             attachments = listOf(attachment),
         )
-        var inboxLoad = InboxLoad(messages = listOf(message.summary), isComplete = true)
+        var inboxLoad = InboxLoad(messages = listOf(message.summary))
         var markDoneCalls = 0
             private set
         var moveToTrashCalls = 0

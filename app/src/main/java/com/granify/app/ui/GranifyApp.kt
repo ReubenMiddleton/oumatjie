@@ -1,8 +1,13 @@
 package com.granify.app.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,7 +31,11 @@ fun OumatjieApp(container: AppContainer) {
 
     OumatjieTheme {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
-            OumatjieNavHost(container = container)
+            // Android draws apps behind the status and navigation bars and ignores taps there, so
+            // every screen is kept clear of them (and of the camera cutout and keyboard) here.
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                OumatjieNavHost(container = container, modifier = Modifier.safeDrawingPadding())
+            }
         }
     }
 }

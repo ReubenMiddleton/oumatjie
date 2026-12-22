@@ -91,7 +91,7 @@ internal data class LoadedInbox(
     val categoryByMessageId: Map<String, MailCategory>,
 )
 
-/** Inbox fields shared by the initial load and a complete refresh. Does not touch navigation state. */
+/** Inbox fields shared by the initial load and a refresh. Does not touch navigation state. */
 internal fun MailUiState.withLoadedInbox(loaded: LoadedInbox): MailUiState = copy(
     inbox = loaded.messages,
     hasLoadedInbox = true,
@@ -128,13 +128,15 @@ private fun errorMessageFor(failure: Throwable, fallback: String): String {
 private fun Throwable.requestsReconnect(): Boolean = this is MailAuthException &&
     authReason == MailAuthReason.RESOLUTION_REQUIRED
 
-private suspend fun deriveLoadedInbox(load: InboxLoad, senders: KnownSendersRepository): LoadedInbox {
-    val messages = load.messages
+private suspend fun KnownSendersRepository.loadedInbox(load: InboxLoad, shown: MailUiState): LoadedInbox {
+    val messages = load.messagesKeeping(shown.inbox)
+    // An incomplete check must not take a "New sender" warning away; only a complete one may.
+    val stillFlagged = if (load.isComplete) emptySet() else shown.firstContactMessageIds
     val firstContactMessageIds = messages
-        .filter { senders.isFirstContact(it.senderAddress) }
+        .filter { it.id in stillFlagged || isFirstContact(it.senderAddress) }
         .map { it.id }
         .toSet()
-    senders.recordSeen(messages.map { it.senderAddress })
+    recordSeen(messages.map { it.senderAddress })
     return LoadedInbox(
         messages = messages,
         isWholeInbox = load.isComplete && !load.hasMore,
@@ -212,14 +214,14 @@ class MailViewModel(
             runCatching { repository.loadInbox(session) }
                 .onSuccess { load ->
                     if (!session.isLive()) return@onSuccess
-                    if (load.messages.isEmpty() && !load.isComplete) {
+                    if (load.isUnreadable) {
                         // Gmail listed messages but none could be read: a failure, not an empty inbox.
                         _state.update { it.copy(isLoading = false, errorMessage = LOAD_FAILED_MESSAGE) }
                         return@onSuccess
                     }
                     // Initial load still shows whatever was mapped, including a partial page.
                     // Closing an open message stays on this path only.
-                    val loaded = deriveLoadedInbox(load, knownSendersRepository)
+                    val loaded = knownSendersRepository.loadedInbox(load, _state.value)
                     if (!session.isLive()) return@onSuccess
                     _state.update {
                         it.withLoadedInbox(loaded).copy(
@@ -255,7 +257,7 @@ class MailViewModel(
             runCatching { repository.loadInbox(session) }
                 .onSuccess { load ->
                     if (!session.isLive()) return@onSuccess
-                    if (!load.isComplete) {
+                    if (load.isUnreadable) {
                         _state.update {
                             it.copy(
                                 isRefreshing = false,
@@ -264,12 +266,12 @@ class MailViewModel(
                             )
                         }
                     } else {
-                        val loaded = deriveLoadedInbox(load, knownSendersRepository)
+                        val loaded = knownSendersRepository.loadedInbox(load, _state.value)
                         if (!session.isLive()) return@onSuccess
                         _state.update {
                             it.withLoadedInbox(loaded).copy(
                                 isRefreshing = false,
-                                refreshErrorMessage = null,
+                                refreshErrorMessage = if (load.isComplete) null else PARTLY_LOADED_MESSAGE,
                             )
                         }
                     }
@@ -522,7 +524,7 @@ class MailViewModel(
         private const val LOG_TAG = "MailViewModel"
         private const val LOAD_FAILED_MESSAGE = "We could not load your mail."
         private const val PARTLY_LOADED_MESSAGE =
-            "Some of your mail could not be loaded. Tap Check for new mail to try again."
+            "Some of your mail could not be loaded. The rest is below."
         private const val CHECK_FAILED_MESSAGE = "We could not check for new mail. Please try again."
 
         fun factory(

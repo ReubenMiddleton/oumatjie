@@ -59,10 +59,7 @@ class MockMailRepository : MailRepository {
 
     override suspend fun loadInbox(session: MailSessionTicket?): InboxLoad {
         delay(250)
-        return InboxLoad(
-            messages = messages.values.map { it.summary },
-            isComplete = true,
-        )
+        return InboxLoad(messages = messages.values.map { it.summary })
     }
 
     override suspend fun loadMessage(id: String, session: MailSessionTicket?): MailMessage {

@@ -9,6 +9,7 @@ import com.granify.app.data.MailAuthException
 import com.granify.app.data.MailAuthReason
 import com.granify.app.data.MailMessage
 import com.granify.app.data.MailRepository
+import com.granify.app.data.MailSummary
 import com.granify.app.session.MailSessionTicket
 import com.granify.app.util.logSwallowed
 import kotlinx.coroutines.CancellationException
@@ -34,25 +35,26 @@ class GmailMailRepository(private val api: GmailApiService, private val authMana
     override suspend fun loadInbox(session: MailSessionTicket?): InboxLoad = withAuthorization(session) { token ->
         val ticket = requireNotNull(session)
         val page = api.listMessages(token)
+        val refs = page.messages.distinctBy { it.id }
         // Each message is fetched independently and a single failure (a transient blip, or a
         // message deleted between listing and fetching) is dropped rather than failing the
         // whole inbox — showing the 24 that loaded beats a blank error screen over 1 that
         // didn't, and there is nothing actionable a user could do about it anyway.
-        // isComplete tells a later refresh apart from that first paint: zero listed ids is a
-        // genuinely empty inbox, and any null fetch means the page is incomplete.
+        // listedIds still names it, so the reader is told something is missing and an inbox
+        // that failed to load is never mistaken for an empty one.
         val fetched = coroutineScope {
-            page.messages.map { ref -> async { fetchMessageOrNull(token, ref.id, ticket) } }.awaitAll()
+            refs.map { ref -> async { fetchSummaryOrNull(token, ref.id, ticket) } }.awaitAll()
         }
         InboxLoad(
-            messages = fetched.mapNotNull { it?.toSummary() },
-            isComplete = fetched.none { it == null },
+            messages = fetched.filterNotNull(),
+            listedIds = refs.map { it.id },
             hasMore = page.nextPageToken != null,
         )
     }
 
-    private suspend fun fetchMessageOrNull(token: String, id: String, ticket: MailSessionTicket): GmailMessage? = try {
+    private suspend fun fetchSummaryOrNull(token: String, id: String, ticket: MailSessionTicket): MailSummary? = try {
         ticket.ensureCurrent()
-        api.getMessage(token, id)
+        api.getMessage(token, id).toSummary()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

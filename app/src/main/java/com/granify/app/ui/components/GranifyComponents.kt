@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
@@ -46,8 +44,10 @@ import androidx.compose.ui.unit.dp
  * Every tap also gets a light haptic tick (docs/ROADMAP.md's motion/haptics research: haptics
  * are the more foundational feedback channel for this audience, since roughly a third of
  * adults 65-74 have some hearing loss — a tap-back vibration asks nothing of hearing the way a
- * sound cue would). This was previously the "zero haptics anywhere" gap flagged in the
- * retrospective.
+ * sound cue would).
+ *
+ * Buttons use `shapes.large`, not Material's pill, whose corners grow with the button and cut into
+ * a label that wraps at the largest text sizes.
  */
 
 /** The one primary forward-moving action on a screen. Boldest and largest of the three tiers. */
@@ -67,7 +67,7 @@ fun OumatjieHeroButton(
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = 80.dp),
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 18.dp),
-        colors = ButtonDefaults.buttonColors(),
+        shape = MaterialTheme.shapes.large,
     ) {
         Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
     }
@@ -90,7 +90,7 @@ fun OumatjieButton(
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = 64.dp),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-        colors = ButtonDefaults.buttonColors(),
+        shape = MaterialTheme.shapes.large,
     ) {
         Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     }
@@ -114,13 +114,13 @@ fun OumatjieSecondaryButton(
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = 64.dp),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        shape = MaterialTheme.shapes.large,
     ) {
         Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     }
 }
 
-/** A low-stakes, always-available navigation action — "Back to your mail", "Get help". Text
- * style, smaller than the other two tiers, but still clears the 48dp absolute floor. */
+/** A low-stakes navigation action, such as "Back to your mail". Still clears the 48dp floor. */
 @Composable
 fun OumatjieTertiaryButton(
     label: String,
@@ -136,6 +136,7 @@ fun OumatjieTertiaryButton(
         },
         enabled = enabled,
         modifier = modifier.heightIn(min = 56.dp),
+        shape = MaterialTheme.shapes.large,
     ) {
         Text(label, style = MaterialTheme.typography.titleLarge)
     }
@@ -166,43 +167,6 @@ fun ErrorScreen(message: String, onTryAgain: () -> Unit) {
         Spacer(Modifier.height(24.dp))
         OumatjieHeroButton(label = "Try again", onClick = onTryAgain)
     }
-}
-
-/**
- * A plain-language confirmation for an action that is hard to undo, explaining what will
- * happen next (docs/PRODUCT_PRINCIPLES.md: "Destructive or external actions are explained
- * and reversible where possible").
- */
-@Composable
-fun ConfirmationDialog(
-    title: String,
-    explanation: String,
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val haptics = LocalHapticFeedback.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) },
-        text = { Text(explanation, style = MaterialTheme.typography.bodyLarge) },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onConfirm()
-                },
-                modifier = Modifier.heightIn(min = 56.dp),
-            ) {
-                Text(confirmLabel, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 56.dp)) {
-                Text("Cancel", style = MaterialTheme.typography.titleLarge)
-            }
-        },
-    )
 }
 
 /**

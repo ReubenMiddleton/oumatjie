@@ -274,8 +274,8 @@ class MailViewModelTest {
         )
         val repository = FakeMailRepository().apply {
             inboxResults = listOf(
-                InboxLoad(listOf(original), isComplete = true),
-                InboxLoad(listOf(original, arrived), isComplete = true),
+                InboxLoad(listOf(original)),
+                InboxLoad(listOf(original, arrived)),
             )
         }
         val knownSenders = FakeKnownSendersRepository()
@@ -299,8 +299,8 @@ class MailViewModelTest {
     fun refreshInbox_completeEmptyPageClearsTheInbox() = runTest {
         val repository = FakeMailRepository().apply {
             inboxResults = listOf(
-                InboxLoad(listOf(summary()), isComplete = true),
-                InboxLoad(emptyList(), isComplete = true),
+                InboxLoad(listOf(summary())),
+                InboxLoad(emptyList()),
             )
         }
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
@@ -335,44 +335,75 @@ class MailViewModelTest {
     }
 
     @Test
-    fun refreshInbox_incompletePageKeepsTheInboxAndDoesNotRecordSenders() = runTest {
-        val original = summary()
-        val droppedNeighbour = summary(
-            id = "other",
-            from = "other@example.test",
-            subject = "Your March statement is ready",
-        )
+    fun refreshInbox_oneUnreadableMessage_letsNewMailInAndSaysSomethingIsMissing() = runTest {
+        val shown = summary()
+        val arrived = summary(id = "new", from = "new@example.test", subject = "Dinner on Sunday")
+        val page = InboxLoad(listOf(arrived, shown), listedIds = listOf(arrived.id, "unreadable", shown.id))
         val repository = FakeMailRepository().apply {
-            inboxResults = listOf(
-                InboxLoad(listOf(original), isComplete = true),
-                InboxLoad(listOf(droppedNeighbour), isComplete = false),
-            )
+            inboxResults = listOf(InboxLoad(listOf(shown), listedIds = listOf("unreadable", shown.id)), page, page)
         }
         val knownSenders = FakeKnownSendersRepository()
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), knownSenders)
-
         viewModel.loadInbox()
-        val firstContactBefore = viewModel.state.value.firstContactMessageIds
-        val categoriesBefore = viewModel.state.value.categoryByMessageId
+
+        // A message that can never be read fails every check, so repeat it.
+        repeat(2) {
+            viewModel.refreshInbox()
+
+            assertEquals(listOf(arrived, shown), viewModel.state.value.inbox)
+            assertEquals(PARTLY_LOADED, viewModel.state.value.refreshErrorMessage)
+            assertFalse(viewModel.state.value.isWholeInbox)
+            assertFalse(viewModel.state.value.isRefreshing)
+        }
+        assertTrue("new@example.test" in knownSenders.recorded)
+        assertEquals(setOf(arrived.id, shown.id), viewModel.state.value.firstContactMessageIds)
+    }
+
+    @Test
+    fun refreshInbox_keepsAShownMessageThatFailsThisTimeAndDropsOnesNoLongerListed() = runTest {
+        val flaky = summary(id = "flaky", subject = "Your March statement is ready")
+        val trashedElsewhere = summary(id = "gone")
+        val arrived = summary(id = "new")
+        val repository = FakeMailRepository().apply {
+            inboxResults = listOf(
+                InboxLoad(listOf(flaky, trashedElsewhere)),
+                InboxLoad(listOf(arrived), listedIds = listOf(arrived.id, flaky.id)),
+                InboxLoad(listOf(arrived, flaky)),
+            )
+        }
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+
+        viewModel.refreshInbox()
+        assertEquals(listOf(arrived, flaky), viewModel.state.value.inbox)
+        assertEquals(PARTLY_LOADED, viewModel.state.value.refreshErrorMessage)
+
+        viewModel.refreshInbox()
+        assertNull(viewModel.state.value.refreshErrorMessage)
+        assertTrue(viewModel.state.value.isWholeInbox)
+    }
+
+    @Test
+    fun refreshInbox_whenNothingCouldBeRead_keepsTheInboxAndSaysTheCheckFailed() = runTest {
+        val shown = summary()
+        val repository = FakeMailRepository().apply {
+            inboxResults = listOf(InboxLoad(listOf(shown)), InboxLoad(emptyList(), listedIds = listOf("new", "other")))
+        }
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+
         viewModel.refreshInbox()
 
-        assertEquals(listOf(original), viewModel.state.value.inbox)
-        assertEquals(firstContactBefore, viewModel.state.value.firstContactMessageIds)
-        assertEquals(categoriesBefore, viewModel.state.value.categoryByMessageId)
-        assertFalse("other@example.test" in knownSenders.recorded)
-        assertFalse(viewModel.state.value.isLoading)
-        assertNull(viewModel.state.value.errorMessage)
-        assertEquals(
-            "We could not check for new mail. Please try again.",
-            viewModel.state.value.refreshErrorMessage,
-        )
+        assertEquals(listOf(shown), viewModel.state.value.inbox)
+        assertEquals("We could not check for new mail. Please try again.", viewModel.state.value.refreshErrorMessage)
+        assertFalse(viewModel.state.value.isWholeInbox)
     }
 
     @Test
     fun loadInbox_showsAnIncompletePageAndSaysSo() = runTest {
         val partial = summary()
         val repository = FakeMailRepository().apply {
-            inboxResults = listOf(InboxLoad(listOf(partial), isComplete = false))
+            inboxResults = listOf(InboxLoad(listOf(partial), listedIds = listOf(partial.id, "unreadable")))
         }
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
 
@@ -387,7 +418,7 @@ class MailViewModelTest {
     @Test
     fun trashingTheOnlyShownMessage_whenMoreMailExists_doesNotClaimAnEmptyInbox() = runTest {
         val repository = FakeMailRepository().apply {
-            inboxResults = listOf(InboxLoad(listOf(summary()), isComplete = true, hasMore = true))
+            inboxResults = listOf(InboxLoad(listOf(summary()), hasMore = true))
         }
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
         viewModel.loadInbox()
@@ -402,8 +433,8 @@ class MailViewModelTest {
     fun incompleteRefresh_ofAnEmptyInbox_stopsCallingItEmpty() = runTest {
         val repository = FakeMailRepository().apply {
             inboxResults = listOf(
-                InboxLoad(emptyList(), isComplete = true),
-                InboxLoad(emptyList(), isComplete = false),
+                InboxLoad(emptyList()),
+                InboxLoad(emptyList(), listedIds = listOf("unreadable")),
             )
         }
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
@@ -419,7 +450,7 @@ class MailViewModelTest {
     @Test
     fun failedRefresh_ofAnEmptyInbox_stopsCallingItEmpty() = runTest {
         val repository = FakeMailRepository().apply {
-            inboxResults = listOf(InboxLoad(emptyList(), isComplete = true))
+            inboxResults = listOf(InboxLoad(emptyList()))
             failInboxOnCall = 2
         }
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
@@ -734,7 +765,7 @@ class MailViewModelTest {
                 inboxResultIndex++
                 return result
             }
-            return InboxLoad(messages = listOf(message.summary), isComplete = true)
+            return InboxLoad(messages = listOf(message.summary))
         }
 
         override suspend fun loadMessage(id: String, session: com.granify.app.session.MailSessionTicket?): MailMessage {
@@ -809,3 +840,5 @@ class MailViewModelTest {
         }
     }
 }
+
+private const val PARTLY_LOADED = "Some of your mail could not be loaded. The rest is below."

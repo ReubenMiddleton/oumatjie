@@ -10,6 +10,8 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.commitNow
 import androidx.lifecycle.lifecycleScope
 import com.granify.app.OumatjieApplication
@@ -43,6 +45,7 @@ class PdfViewerActivity :
             gateKey.first { it != openedWithKey }
             finish()
         }
+        keepClearOfSystemBars(findViewById(R.id.pdf_screen))
         val documentTitle = intent.getStringExtra(EXTRA_DOCUMENT_TITLE)
             ?: getString(R.string.pdf_default_title)
 
@@ -92,6 +95,15 @@ class PdfViewerActivity :
                 putExtra(EXTRA_GATE_KEY, gateKey)
                 if (documentTitle != null) putExtra(EXTRA_DOCUMENT_TITLE, documentTitle)
             }
+    }
+}
+
+/** Android draws the screen behind the status bar and ignores taps there, so pad around it. */
+private fun keepClearOfSystemBars(screen: View) {
+    ViewCompat.setOnApplyWindowInsetsListener(screen) { view, insets ->
+        val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+        WindowInsetsCompat.CONSUMED
     }
 }
 

@@ -7,13 +7,13 @@ you're picking this project up cold — it points here for the parts that matter
 
 ## Family release blockers (2026-12-22)
 
-- **One unreadable message stops new mail from appearing.** Checking for new mail replaces the
-  inbox only when every listed message could be read. A message that always fails therefore keeps
-  every later check incomplete until the app restarts. The fix must let new mail in while still
-  saying that something is missing, and must never show a failed check as an empty inbox. It changes
-  the 2026-10-05 refresh decision in DECISIONS.md, so record the new one there.
-- **No full run against real Gmail**, and no emulator pass over rotation, app closure during
-  sign-in, or offline start.
+Fixed on 2026-12-22 (see DECISIONS.md): one unreadable message no longer keeps new mail out, the way
+back is no longer under the status bar, and large text is no longer cut off in buttons or dialogs.
+
+- **No full run against real Gmail**, and no emulator pass over sign-in, reconnecting, or Android
+  closing the app during sign-in.
+- **A black screen was seen once** on the emulator and never again; its cause is unknown. Watch for it
+  on a real phone.
 - **No release signing key.**
 - **Google access may expire weekly** while the Google Cloud project is in Testing. Its status has
   not been checked.

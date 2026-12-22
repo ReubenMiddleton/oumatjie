@@ -86,7 +86,7 @@ arbitrary, undocumented mix of them) rather than a considered, named scale.
 | Token | Radius | Meaning | Used by |
 |---|---|---|---|
 | `shapes.medium` | 16dp | **Informational surfaces** — a banner, a note, a result the user didn't directly create. | `OumatjieInfoCard` (`ui/components/GranifyComponents.kt`) and everything built on it: the first-contact note, the scam-check banner, a message summary, an attachment card, inline error cards on the sign-in and message screens. |
-| `shapes.large` / `shapes.extraLarge` | 24dp | **Primary, tappable content surfaces** — something the user reaches for. | `MailCard` in `ui/mail/MailScreens.kt` (each row in the inbox); `AlertDialog` (`ConfirmationDialog`), via Material3's own default wiring of dialogs to `shapes.extraLarge`. |
+| `shapes.large` / `shapes.extraLarge` | 24dp | **Primary, tappable content surfaces** — something the user reaches for. | Every button (never Material's pill, whose corners cut into wrapped labels at the largest text); `MailCard` in `ui/mail/MailScreens.kt` (each row in the inbox); `ConfirmationDialog`. |
 | `shapes.extraSmall` / `.small` | Material3 defaults (unchanged) | Small, incidental elements. | Not directly used by hand-written screens today; left at Material3's defaults deliberately, since a signature treatment on a menu or chip would add visual noise without a legibility payoff for this audience. |
 
 Adding a third radius should be rare and deliberate — the whole point is that "which shape does

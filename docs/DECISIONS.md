@@ -11,6 +11,21 @@ way while building it, and what's still open. Newest entries at the top of each 
 - **Gap** — known-incomplete, deliberately deferred, or unverifiable in the current
   environment. Not a bug list — a "here's what 'done' doesn't cover yet" list.
 
+## Verification summary (2026-12-22, demo pass and family release blockers)
+
+- 206 unit tests and 15 instrumented tests pass; `detekt` and `ktlintCheck` are clean with both
+  baseline files unchanged; debug and release builds succeed.
+- Demo mode was checked offline on `emulator-5558`, portrait and landscape, at normal text and at
+  Android's largest text with Oumatjie's Extra large: every screen and dialog, opening a document,
+  Trash, rotation, and Android closing the app in the background.
+- **One black screen, cause unknown.** It was seen once, for about a minute, after Android's text size
+  was changed while a message was open. Going Home and back cleared it. There was no crash or freeze
+  in the log, and it did not return in 52 more tries, so no code was changed for it. Watch for it on
+  a real phone.
+- At the very largest text, a long word such as "Settings" can split across two lines.
+- Still not proven: real Gmail, Google sign-in, reconnecting, TalkBack by ear, and launching the
+  release build.
+
 ## Verification summary (2026-12-22, sign-in and reconnection recovery)
 
 Run against the finished sign-in and reconnection work, with `compileSdk = 37`:
@@ -25,8 +40,8 @@ Run against the finished sign-in and reconnection work, with `compileSdk = 37`:
 **Not proven.** This round used no emulator, no Gmail account and no Google Cloud project:
 
 - Rotation, Android closing the app behind Google's screen, and the document viewer closing are
-  covered by unit tests of the logic only. `ConsentLauncher`, `FollowSession` and the viewer have
-  no instrumented test and have not been watched on an emulator since this change.
+  covered by unit tests of the logic only. `ConsentLauncher` and `FollowSession` have no instrumented
+  test. The demo pass above came later and covers rotation and the viewer, but not sign-in.
 - Nothing has run against real Gmail or a real Google consent screen.
 - The release build has never been launched.
 
@@ -145,6 +160,31 @@ What "verified" actually means for this snapshot, so it doesn't need to be re-de
 
 ## Decisions
 
+### New mail comes in even when one message cannot be read (2026-12-22)
+Replaces the 2026-10-05 rule that an incomplete page never replaces the inbox. Under that rule, one
+message that always failed kept all later mail out until the app restarted.
+
+`InboxLoad.listedIds` now names every message Gmail listed. A refresh shows that list in order: what
+was read this time, plus the copy already on screen of any message that failed this time. A message
+that failed and was never shown is left out. The inbox then says that some mail could not be loaded,
+and is never called empty. If nothing at all could be read, the check failed: the inbox stays as it
+was and says so. As before, only a complete check may clear a **New sender** warning.
+
+### Every screen keeps clear of the system bars; buttons are not pills (2026-12-22)
+From Android 15, an app is drawn behind the status and navigation bars, and taps under the status
+bar do not reach it. **Back to your mail** in the PDF viewer and in Settings sat there.
+`OumatjieApp` now pads every Compose screen once, and `PdfViewerActivity` pads its own layout. New
+screens need nothing. `SystemBarsTest` checks both buttons. That padding also makes room for the
+keyboard, so `MainActivity` uses `adjustResize`; otherwise Android would push the page up as well. It
+also calls `enableEdgeToEdge`, so older Android versions lay the app out in the same way.
+
+Buttons use `shapes.large` (24dp) instead of Material's pill. A pill's corners grow with the button,
+so at the largest text they cut into the first and last letters of a wrapped label.
+
+`ConfirmationDialog` is no longer Material's `AlertDialog`, which cut off a long explanation at large
+text or with the phone sideways. The one that explains what is sent to Anthropic was among them. The
+whole dialog now scrolls, and it follows Oumatjie's own text size.
+
 ### Sign-in ownership, unverified accounts and mail that did not load (2026-12-22)
 Completes the 2026-12-01 reconnect work below. Where the two differ, this entry applies.
 
@@ -189,11 +229,6 @@ sender one account knows is still a first contact for another. The lists stay on
 sign-out, under a hashed name, so signing back in does not mark every sender as new.
 
 **Static checks were fixed in code.** No baseline was regenerated.
-
-**Release blocker, still open:** if one message can never be read, every later check counts as
-incomplete, so new mail does not appear until the app restarts. This follows from the 2026-10-05
-refresh decision. The owner decided on 2026-12-22 that it must be resolved before the family
-release; see `docs/ROADMAP.md`.
 
 **Known limits, accepted for now:**
 - If the phone's storage fails while the remembered account is read or written, the app can crash.
@@ -300,6 +335,9 @@ not used: on this target SDK it needs a manifest `<queries>` entry, and `startAc
 not.
 
 ### Checking for new mail keeps the current inbox unless the new page is complete (2026-10-05)
+*The rule for incomplete pages was replaced on 2026-12-22; see "New mail comes in even when one
+message cannot be read".*
+
 The inbox had no way to ask for new mail without leaving the screen. **Check for new mail** is a
 labelled standard button under the inbox heading, not a gesture or an icon. While it runs, the
 messages stay on screen with **Checking for new mail…**, and the message cards cannot be opened.

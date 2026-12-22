@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -152,6 +153,20 @@ class AccessibilitySemanticsTest {
         // "next heading" useful on the longest screen in the app.
         composeRule.onAllNodesWithText(SETTINGS).onFirst().assert(isHeading)
         composeRule.onNodeWithText(TEXT_SIZE).assert(isHeading)
+    }
+
+    // ---- Dialogs ------------------------------------------------------------------------
+
+    @Test
+    fun helpDialog_scrollsSoItsTextIsNeverCutOff() {
+        openDemoInbox()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Get help"))
+        composeRule.onNodeWithText("Get help").performClick()
+
+        composeRule.onNodeWithText("Help with Oumatjie").assert(isHeading)
+        // performScrollTo fails when nothing around the button scrolls.
+        composeRule.onNodeWithText("Close help").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onAllNodesWithText("Help with Oumatjie").assertCountEquals(0)
     }
 
     // ---- Helpers ------------------------------------------------------------------------

@@ -103,6 +103,7 @@ class GmailMailRepositoryTest {
         val inbox = repository.loadInbox(session = ticket())
 
         assertEquals(listOf("msg-ok"), inbox.messages.map { it.id })
+        assertEquals(listOf("msg-ok", "msg-broken"), inbox.listedIds)
         assertFalse(inbox.isComplete)
     }
 
