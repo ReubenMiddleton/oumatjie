@@ -1,5 +1,6 @@
 package com.granify.app.util
 
+import okhttp3.ResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
-import okhttp3.ResponseBody
 
 /**
  * Contract for the attachment-failure diagnostics: the log line may carry only values that

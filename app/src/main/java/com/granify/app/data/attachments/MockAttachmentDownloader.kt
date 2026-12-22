@@ -2,6 +2,7 @@ package com.granify.app.data.attachments
 
 import android.content.Context
 import com.granify.app.data.MailAttachment
+import com.granify.app.session.MailSessionTicket
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -11,8 +12,11 @@ import kotlinx.coroutines.withContext
  * end-to-end in the offline demo. */
 class MockAttachmentDownloader(private val context: Context) : AttachmentDownloader {
 
-    override suspend fun download(messageId: String, attachment: MailAttachment): String =
-        withContext(Dispatchers.IO) {
+    override suspend fun download(
+        messageId: String,
+        attachment: MailAttachment,
+        session: MailSessionTicket?,
+    ): String = withContext(Dispatchers.IO) {
             delay(300)
             val file = File(
                 AttachmentCache.directory(context),

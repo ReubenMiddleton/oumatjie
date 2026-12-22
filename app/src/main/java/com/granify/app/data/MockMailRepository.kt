@@ -1,5 +1,6 @@
 package com.granify.app.data
 
+import com.granify.app.session.MailSessionTicket
 import kotlinx.coroutines.delay
 
 class MockMailRepository : MailRepository {
@@ -56,7 +57,7 @@ class MockMailRepository : MailRepository {
         ),
     ).associateByTo(linkedMapOf()) { it.summary.id }
 
-    override suspend fun loadInbox(): InboxLoad {
+    override suspend fun loadInbox(session: MailSessionTicket?): InboxLoad {
         delay(250)
         return InboxLoad(
             messages = messages.values.map { it.summary },
@@ -64,18 +65,18 @@ class MockMailRepository : MailRepository {
         )
     }
 
-    override suspend fun loadMessage(id: String): MailMessage {
+    override suspend fun loadMessage(id: String, session: MailSessionTicket?): MailMessage {
         delay(150)
         return messages.getValue(id)
     }
 
-    override suspend fun markDone(id: String) {
+    override suspend fun markDone(id: String, session: MailSessionTicket?) {
         delay(100)
         val message = messages.getValue(id)
         messages[id] = message.copy(summary = message.summary.copy(isUnread = false))
     }
 
-    override suspend fun moveToTrash(id: String) {
+    override suspend fun moveToTrash(id: String, session: MailSessionTicket?) {
         delay(100)
         messages.remove(id)
     }

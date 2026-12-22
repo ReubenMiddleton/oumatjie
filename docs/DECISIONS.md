@@ -126,6 +126,64 @@ What "verified" actually means for this snapshot, so it doesn't need to be re-de
 
 ## Decisions
 
+### Google needs to reconnect: an in-place Connect again card, account-bound authorization, fail-closed identity checks (2026-12-01)
+Mid-session, Google can ask for the reader's own confirmation again — a real Gmail session hit
+`ResolutionRequired` while reading mail. Until now that surfaced as a generic authorization
+error whose only action re-failed, with no way to reconnect short of killing the app or
+signing out entirely through Settings.
+
+When a signed-in session's Gmail call reports that Google needs the reader,
+`MailAuthException.authReason` is `RESOLUTION_REQUIRED` and the mail screens show one card:
+"Google needs to reconnect so you can continue reading your emails." with a single **Connect
+again** button. The card appears wherever the reader is — inbox or open message — and the
+current screen stays; nothing is replaced by an error. Google's consent screen is only ever
+launched as a consequence of that explicit tap, never on its own, and closing the consent
+screen just brings the card back with a way to retry — cancellation never loses the session
+and never chains into another consent screen. After a verified reconnect nothing is replayed:
+an interrupted **Done reading** or **Move to Trash** happens again only on a new tap, so a
+Gmail write operation is never repeated automatically.
+
+**Session-scoped authorization is bound to the signed-in account.** Once a sign-in has been
+verified against `users/me/profile`, `AuthManager.bindAccount` pins every later
+authorization — the silent per-call refresh and the reconnect resolution alike — to that one
+device account via `AuthorizationRequest.Builder.setAccount`, so a different account's mail
+can never appear under the existing session. Sign-in itself stays unpinned: there is no
+session yet to protect, and the reader must be free to choose an account. Never combine the
+pin with `AuthorizationRequest.Prompt.SELECT_ACCOUNT` — Google documents it as overriding the
+pinned account.
+
+**A reconnect grant is only usable after it is verified to be the same account.** If
+verification says the account changed — or cannot run at all — the session ends instead of
+resuming, the whole navigation stack is popped so the previous account's already-fetched mail
+cannot be reached with Back, and the sign-in screen explains in plain language. Fail closed,
+never resume Gmail access under an unverified grant.
+
+**Security corrections (2026-12-01, after independent review):** account identity is now
+verified fail-closed on *every* path — the remembered session stores *which* verified account
+it belonged to, and a silent cold-start restore must verify continuity against it (a different
+or unverifiable account ends the session instead of silently adopting the device default).
+Authorization attempts carry explicit ownership (a session generation): sign-out or an identity
+failure invalidates them, and a late consent result is discarded instead of restoring an ended
+session. In-flight mail work checks the same generation before authorizing and again before
+publishing, so a stale operation can never authorize against the now-unpinned default account
+or push results, snackbar messages or PDF-open events into the UI. After a confirmed identity
+mismatch or inconclusive verification the remembered-session flag is *cleared* — the next cold
+start starts from the explicit sign-in screen, which re-verifies everything fail-closed.
+Interrupted Gmail actions (including writes) are still never replayed automatically.
+
+**Failures are classified, not flattened.** `MailAuthException` carries an `authReason`:
+`RESOLUTION_REQUIRED` (Google needs the reader) surfaces the reconnect card; `AUTH_FAILED`
+(transient or definitive authorize failures — network, Play services, revocation) keeps the
+existing calm error copy and ordinary retry, so a temporary failure never shows a reconnect
+prompt. A download that returns no bytes is no longer a `MailAuthException` at all — it was
+never an authorization failure and must not trigger reconnection.
+
+**Why:** the reported dead end is exactly the case Google's AuthorizationClient contract says
+to handle by launching the resolution's pending intent, and a privacy-sensitive Gmail reader
+for a non-technical audience cannot fail open on "which account is this?". Phase 2 remains
+separate and unstarted: cold-start flag retention on transient failure, and debug logging of
+authorization status codes.
+
 ### Listed attachments open only when the MIME type is application/pdf (2026-10-06)
 Oumatjie already lists every message part that has a file name and an attachment id, and it
 keeps that part's MIME type. Opening ignored the type: every listed attachment was downloaded
@@ -1467,6 +1525,25 @@ or intercept the touch region and no-op it as a last resort if it turns out to b
 confusing in front of real users.
 
 ## Gaps
+
+### Cold-start authorization is not account-bound — release blocker (2026-12-01)
+The mid-session reconnect work pins session-scoped authorization to the verified account
+(`AuthManager.bindAccount`, see Decisions, "Google needs to reconnect"), but the pin lives
+only in memory. On cold start, `SessionViewModel.attemptSilentSignIn()` still calls
+`authorize()` unpinned, because `DataStoreSessionRepository` deliberately stores a single
+boolean and never an email — nothing knows which account the previous session belonged to.
+The account a cold-start silent sign-in lands on is whatever Play services considers this
+app's default at that moment, which the app neither controls nor compares against the
+previous session's account.
+
+**Why it is a release blocker:** the identity guarantee that makes mid-session reconnection
+safe does not yet exist across restarts. **What closing it needs:** persisting the verified
+email — a deliberate change to the "exactly one boolean, never a token or email" decision
+recorded under "Session persistence" in Decisions, so it deserves its own discussion and entry
+— and comparing it on cold-start silent sign-in, failing visibly on mismatch rather than
+silently showing a different mailbox. Deliberately not done in the reconnect phase so that
+change could be reviewed on its own; until it lands, Phase 1's account protection must not be
+described as covering restarts.
 
 ### No LICENSE file (2026-08-17)
 The repository has no `LICENSE` at all yet — not even a placeholder.

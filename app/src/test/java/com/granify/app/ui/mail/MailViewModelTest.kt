@@ -96,7 +96,7 @@ class MailViewModelTest {
         viewModel.openMessage(repository.message.summary.id)
         viewModel.openAttachment(repository.attachment)
 
-        assertEquals("content://oumatjie/sample.pdf", viewModel.openDocumentEvents.first())
+        assertEquals("content://oumatjie/sample.pdf", viewModel.openDocumentEvents.first().uriString)
         assertNull(viewModel.state.value.downloadingAttachmentId)
     }
 
@@ -196,7 +196,7 @@ class MailViewModelTest {
         viewModel.openAttachment(pdf)
 
         assertEquals(listOf("pdf"), downloader.downloaded.map { it.id })
-        assertEquals("content://oumatjie/statement.pdf", viewModel.openDocumentEvents.first())
+        assertEquals("content://oumatjie/statement.pdf", viewModel.openDocumentEvents.first().uriString)
         assertEquals(repository.message.summary.id, viewModel.state.value.selectedMessage?.summary?.id)
         assertNull(viewModel.state.value.errorMessage)
         assertNull(viewModel.state.value.downloadingAttachmentId)
@@ -612,7 +612,7 @@ class MailViewModelTest {
 
         val label = "$mimeType ($fileName)"
         assertEquals(label, listOf(attachment.id), downloader.downloaded.map { it.id })
-        assertEquals(label, "content://oumatjie/sample.pdf", viewModel.openDocumentEvents.first())
+        assertEquals(label, "content://oumatjie/sample.pdf", viewModel.openDocumentEvents.first().uriString)
         assertEquals(label, repository.message.summary.id, viewModel.state.value.selectedMessage?.summary?.id)
         assertNull(label, viewModel.state.value.errorMessage)
         assertNull(label, viewModel.state.value.downloadingAttachmentId)
@@ -674,7 +674,7 @@ class MailViewModelTest {
         val suspendGate = CompletableDeferred<Unit>()
         private var inboxResultIndex = 0
 
-        override suspend fun loadInbox(): InboxLoad {
+        override suspend fun loadInbox(session: com.granify.app.session.MailSessionTicket?): InboxLoad {
             loadInboxCalls++
             if (suspendOnCall == loadInboxCalls) suspendGate.await()
             if (failInboxOnCall == loadInboxCalls) error("Could not load inbox")
@@ -687,18 +687,18 @@ class MailViewModelTest {
             return InboxLoad(messages = listOf(message.summary), isComplete = true)
         }
 
-        override suspend fun loadMessage(id: String): MailMessage {
+        override suspend fun loadMessage(id: String, session: com.granify.app.session.MailSessionTicket?): MailMessage {
             loadMessageCalls++
             if (failWhenOpeningMessage) error("Could not load message")
             return message
         }
 
-        override suspend fun markDone(id: String) {
+        override suspend fun markDone(id: String, session: com.granify.app.session.MailSessionTicket?) {
             if (failWhenFinishing) error("Could not update message")
             finishedIds += id
         }
 
-        override suspend fun moveToTrash(id: String) {
+        override suspend fun moveToTrash(id: String, session: com.granify.app.session.MailSessionTicket?) {
             if (failWhenTrashing) error("Could not move message to Trash")
             trashedIds += id
         }
@@ -711,7 +711,11 @@ class MailViewModelTest {
     ) : AttachmentDownloader {
         val downloaded = mutableListOf<MailAttachment>()
 
-        override suspend fun download(messageId: String, attachment: MailAttachment): String {
+        override suspend fun download(
+            messageId: String,
+            attachment: MailAttachment,
+            session: com.granify.app.session.MailSessionTicket?,
+        ): String {
             downloaded += attachment
             if (delayMillis > 0) delay(delayMillis)
             if (shouldFail) error("Could not download attachment")

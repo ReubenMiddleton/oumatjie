@@ -4,6 +4,7 @@ import com.granify.app.ai.AiProvider
 import com.granify.app.ai.ScamAssessment
 import com.granify.app.data.MailAttachment
 import com.granify.app.data.MailAuthException
+import com.granify.app.data.MailAuthReason
 import com.granify.app.data.MailMessage
 import com.granify.app.data.MailRepository
 import com.granify.app.data.MailSummary
@@ -12,6 +13,7 @@ import com.granify.app.data.categories.CategoryAssigner
 import com.granify.app.data.categories.MailCategory
 import com.granify.app.data.isOpenablePdf
 import com.granify.app.data.senders.KnownSendersRepository
+import com.granify.app.session.MailSessionTicket
 import com.granify.app.util.logSwallowedClassified
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -78,6 +80,16 @@ internal fun MailUiState.withLoadedInbox(loaded: LoadedInbox): MailUiState = cop
 private fun errorMessageFor(failure: Throwable, fallback: String): String =
     (failure as? MailAuthException)?.message ?: fallback
 
+/**
+ * True when this failure means Google requires the user's own confirmation before access can
+ * continue — the case that surfaces the in-place "Connect again" card rather than an error
+ * message. Everything else (network trouble, Play services unavailable, revoked access, a
+ * broken attachment) keeps its existing calm error copy and ordinary retry, so a temporary
+ * failure never shows a reconnect prompt.
+ */
+private fun Throwable.requestsReconnect(): Boolean = this is MailAuthException &&
+    authReason == MailAuthReason.RESOLUTION_REQUIRED
+
 private suspend fun deriveLoadedInbox(messages: List<MailSummary>, senders: KnownSendersRepository): LoadedInbox {
     val firstContactMessageIds = messages
         .filter { senders.isFirstContact(it.senderAddress) }
@@ -95,31 +107,87 @@ class MailViewModel(
     private val repository: MailRepository,
     private val attachmentDownloader: AttachmentDownloader,
     private val knownSendersRepository: KnownSendersRepository,
+    /**
+     * The ticket of the Gmail session this ViewModel belongs to, issued once by
+     * SessionViewModel and passed end to end as the original object (Codex HIGH 3) — never
+     * reconstructed. Null for demo mail, which never touches Google.
+     */
+    private val session: MailSessionTicket? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MailUiState())
     val state: StateFlow<MailUiState> = _state.asStateFlow()
 
-    private val _openDocumentEvents = Channel<String>(Channel.BUFFERED)
-    val openDocumentEvents: Flow<String> = _openDocumentEvents.receiveAsFlow()
+    /**
+     * Emitted when an attachment download succeeded and the PDF viewer should open. Carries
+     * the ORIGINAL session ticket: the consumer re-checks its exact ownership when the event
+     * is consumed, so an event queued before a session invalidation cannot open a viewer
+     * afterwards — including under a replacement session for the same account (Codex
+     * HIGH 3). Null for demo mail, which always opens.
+     */
+    data class OpenDocumentEvent(val uriString: String, val session: MailSessionTicket?)
+
+    private val _openDocumentEvents = Channel<OpenDocumentEvent>(Channel.BUFFERED)
+    val openDocumentEvents: Flow<OpenDocumentEvent> = _openDocumentEvents.receiveAsFlow()
 
     private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
+    /**
+     * Emits when a Gmail call found that Google requires the user's own confirmation before
+     * access can continue ([MailAuthReason.RESOLUTION_REQUIRED]). Collected by the mail screen
+     * and handed to `SessionViewModel.onReauthNeeded`, which owns what happens next — this
+     * ViewModel only reports, it never drives reconnection itself.
+     */
+    private val _reconnectEvents = Channel<Unit>(Channel.BUFFERED)
+    val reconnectEvents: Flow<Unit> = _reconnectEvents.receiveAsFlow()
+
+    /**
+     * Exact current ownership: the ticket's own liveness check reads the authoritative
+     * session epoch, so this is true only while the session that issued the ticket is still
+     * the current one — not signed out, not ended by an identity failure, not replaced (even
+     * by a same-account replacement session). Demo mail passes null and is always current.
+     */
+    private fun mailSessionIsCurrent(): Boolean = session?.isCurrent() ?: true
+
     // Tracked so leaving the message screen (back, Done reading, Move to Trash) cancels an
     // in-flight download rather than letting the PDF viewer pop open after the user has
-    // already navigated away.
+    // already navigated away — and so a session invalidation can cancel every in-flight
+    // Gmail operation (see onSessionInvalidated below).
     private var attachmentDownloadJob: Job? = null
+    private var inboxJob: Job? = null
+    private var refreshJob: Job? = null
+    private var messageJob: Job? = null
+    private var finishMessageJob: Job? = null
+    private var trashJob: Job? = null
     private var scamCheckJob: Job? = null
     private var summarizeJob: Job? = null
 
+    /**
+     * Called by the navigation layer the moment the mail session's identity changes (the
+     * authoritative snapshot's ticket is no longer this ViewModel's ticket): stop every
+     * in-flight Gmail operation at its next suspension point. Publication is separately
+     * gated by [mailSessionIsCurrent], so nothing stale reaches the UI either way.
+     */
+    fun onSessionInvalidated() {
+        inboxJob?.cancel()
+        refreshJob?.cancel()
+        messageJob?.cancel()
+        finishMessageJob?.cancel()
+        trashJob?.cancel()
+        attachmentDownloadJob?.cancel()
+    }
+
     fun loadInbox() {
-        viewModelScope.launch {
+        inboxJob = viewModelScope.launch {
+            if (!mailSessionIsCurrent()) return@launch
             _state.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { repository.loadInbox() }
+            runCatching { repository.loadInbox(session) }
                 .onSuccess { load ->
+                    if (!mailSessionIsCurrent()) return@onSuccess
                     // Initial load still shows whatever was mapped, including a partial page.
                     // Closing an open message stays on this path only.
                     val loaded = deriveLoadedInbox(load.messages, knownSendersRepository)
+                    if (!mailSessionIsCurrent()) return@onSuccess
                     _state.update {
                         it.withLoadedInbox(loaded).copy(
                             isLoading = false,
@@ -128,8 +196,16 @@ class MailViewModel(
                     }
                 }
                 .onFailureIgnoringCancellation { failure ->
-                    _state.update { state ->
-                        state.copy(isLoading = false, errorMessage = errorMessageFor(failure, "We could not load your mail."))
+                    if (!mailSessionIsCurrent()) return@onFailureIgnoringCancellation
+                    if (failure.requestsReconnect()) {
+                        // Google needs the reader, not a retry: no error replaces the screen,
+                        // and the reconnect card explains what to do.
+                        _state.update { it.copy(isLoading = false) }
+                        _reconnectEvents.send(Unit)
+                    } else {
+                        _state.update { state ->
+                            state.copy(isLoading = false, errorMessage = errorMessageFor(failure, "We could not load your mail."))
+                        }
                     }
                 }
         }
@@ -138,10 +214,12 @@ class MailViewModel(
     fun refreshInbox() {
         val current = _state.value
         if (current.isRefreshing || current.isLoading || current.selectedMessage != null) return
+        if (!mailSessionIsCurrent()) return
         _state.update { it.copy(isRefreshing = true, refreshErrorMessage = null) }
-        viewModelScope.launch {
-            runCatching { repository.loadInbox() }
+        refreshJob = viewModelScope.launch {
+            runCatching { repository.loadInbox(session) }
                 .onSuccess { load ->
+                    if (!mailSessionIsCurrent()) return@onSuccess
                     if (!load.isComplete) {
                         _state.update {
                             it.copy(
@@ -151,6 +229,7 @@ class MailViewModel(
                         }
                     } else {
                         val loaded = deriveLoadedInbox(load.messages, knownSendersRepository)
+                        if (!mailSessionIsCurrent()) return@onSuccess
                         _state.update {
                             it.withLoadedInbox(loaded).copy(
                                 isRefreshing = false,
@@ -160,11 +239,17 @@ class MailViewModel(
                     }
                 }
                 .onFailureIgnoringCancellation { failure ->
-                    _state.update {
-                        it.copy(
-                            isRefreshing = false,
-                            refreshErrorMessage = errorMessageFor(failure, CHECK_FAILED_MESSAGE),
-                        )
+                    if (!mailSessionIsCurrent()) return@onFailureIgnoringCancellation
+                    if (failure.requestsReconnect()) {
+                        _state.update { it.copy(isRefreshing = false, refreshErrorMessage = null) }
+                        _reconnectEvents.send(Unit)
+                    } else {
+                        _state.update {
+                            it.copy(
+                                isRefreshing = false,
+                                refreshErrorMessage = errorMessageFor(failure, CHECK_FAILED_MESSAGE),
+                            )
+                        }
                     }
                 }
         }
@@ -174,13 +259,15 @@ class MailViewModel(
         // A refresh keeps the inbox on screen. Opening here would set isLoading and hide it,
         // and would let Done reading or Trash rewrite the list under the in-flight result.
         if (_state.value.isRefreshing) return
-        viewModelScope.launch {
+        if (!mailSessionIsCurrent()) return
+        messageJob = viewModelScope.launch {
             // Loading state only, not the full-screen errorMessage: a failure here should
             // leave the user on the inbox they already have, not blow it away (that field
             // is reserved for "there is nothing else to show").
             _state.update { it.copy(isLoading = true) }
-            runCatching { repository.loadMessage(id) }
+            runCatching { repository.loadMessage(id, session) }
                 .onSuccess { message ->
+                    if (!mailSessionIsCurrent()) return@onSuccess
                     _state.update {
                         it.copy(
                             isLoading = false,
@@ -191,21 +278,29 @@ class MailViewModel(
                     }
                 }
                 .onFailureIgnoringCancellation { failure ->
-                    _state.update { it.copy(isLoading = false) }
-                    _snackbarMessages.send(errorMessageFor(failure, "We could not open this message. Please try again."))
+                    if (!mailSessionIsCurrent()) return@onFailureIgnoringCancellation
+                    if (failure.requestsReconnect()) {
+                        _state.update { it.copy(isLoading = false) }
+                        _reconnectEvents.send(Unit)
+                    } else {
+                        _state.update { it.copy(isLoading = false) }
+                        _snackbarMessages.send(errorMessageFor(failure, "We could not open this message. Please try again."))
+                    }
                 }
         }
     }
 
     fun finishMessage() {
         val message = _state.value.selectedMessage ?: return
+        if (!mailSessionIsCurrent()) return
         attachmentDownloadJob?.cancel()
         scamCheckJob?.cancel()
         summarizeJob?.cancel()
-        viewModelScope.launch {
+        finishMessageJob = viewModelScope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { repository.markDone(message.summary.id) }
+            runCatching { repository.markDone(message.summary.id, session) }
                 .onSuccess {
+                    if (!mailSessionIsCurrent()) return@onSuccess
                     _state.update { state ->
                         state.copy(
                             isLoading = false,
@@ -219,11 +314,21 @@ class MailViewModel(
                     }
                 }
                 .onFailureIgnoringCancellation { failure ->
-                    _state.update { state ->
-                        state.copy(
-                            isLoading = false,
-                            errorMessage = errorMessageFor(failure, "We could not finish this message. Please try again."),
-                        )
+                    if (!mailSessionIsCurrent()) return@onFailureIgnoringCancellation
+                    if (failure.requestsReconnect()) {
+                        // The message stays open and unread — the interrupted action is never
+                        // replayed, so "Done reading" happens again only on a new tap.
+                        _state.update { state ->
+                            state.copy(isLoading = false, errorMessage = null)
+                        }
+                        _reconnectEvents.send(Unit)
+                    } else {
+                        _state.update { state ->
+                            state.copy(
+                                isLoading = false,
+                                errorMessage = errorMessageFor(failure, "We could not finish this message. Please try again."),
+                            )
+                        }
                     }
                 }
         }
@@ -231,13 +336,15 @@ class MailViewModel(
 
     fun moveSelectedMessageToTrash() {
         val message = _state.value.selectedMessage ?: return
+        if (!mailSessionIsCurrent()) return
         attachmentDownloadJob?.cancel()
         scamCheckJob?.cancel()
         summarizeJob?.cancel()
-        viewModelScope.launch {
+        trashJob = viewModelScope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { repository.moveToTrash(message.summary.id) }
+            runCatching { repository.moveToTrash(message.summary.id, session) }
                 .onSuccess {
+                    if (!mailSessionIsCurrent()) return@onSuccess
                     _state.update { state ->
                         state.copy(
                             isLoading = false,
@@ -250,11 +357,21 @@ class MailViewModel(
                     _snackbarMessages.send("Moved to Trash. You can get it back from Trash for 30 days.")
                 }
                 .onFailureIgnoringCancellation { failure ->
-                    _state.update { state ->
-                        state.copy(
-                            isLoading = false,
-                            errorMessage = errorMessageFor(failure, "We could not move this message to Trash. Please try again."),
-                        )
+                    if (!mailSessionIsCurrent()) return@onFailureIgnoringCancellation
+                    if (failure.requestsReconnect()) {
+                        // Nothing was moved to Trash (the call never reached Gmail) and the
+                        // move is never replayed — it happens again only on a new tap.
+                        _state.update { state ->
+                            state.copy(isLoading = false, errorMessage = null)
+                        }
+                        _reconnectEvents.send(Unit)
+                    } else {
+                        _state.update { state ->
+                            state.copy(
+                                isLoading = false,
+                                errorMessage = errorMessageFor(failure, "We could not move this message to Trash. Please try again."),
+                            )
+                        }
                     }
                 }
         }
@@ -266,12 +383,15 @@ class MailViewModel(
             _state.update { it.copy(errorMessage = "Oumatjie can only open PDF documents.") }
             return
         }
+        if (!mailSessionIsCurrent()) return
         attachmentDownloadJob = viewModelScope.launch {
+            if (!mailSessionIsCurrent()) return@launch
             _state.update { it.copy(downloadingAttachmentId = attachment.id, errorMessage = null) }
-            runCatching { attachmentDownloader.download(messageId, attachment) }
+            runCatching { attachmentDownloader.download(messageId, attachment, session) }
                 .onSuccess { uriString ->
+                    if (!mailSessionIsCurrent()) return@onSuccess
                     _state.update { it.copy(downloadingAttachmentId = null) }
-                    _openDocumentEvents.send(uriString)
+                    _openDocumentEvents.send(OpenDocumentEvent(uriString, session))
                 }
                 .onFailureIgnoringCancellation { failure ->
                     // Logged as a classification only, never the raw Throwable: an
@@ -286,11 +406,19 @@ class MailViewModel(
                         failure,
                         coroutineContext.isActive,
                     )
-                    _state.update { state ->
-                        state.copy(
-                            downloadingAttachmentId = null,
-                            errorMessage = errorMessageFor(failure, "We could not open this document. Please try again."),
-                        )
+                    if (!mailSessionIsCurrent()) return@onFailureIgnoringCancellation
+                    if (failure.requestsReconnect()) {
+                        _state.update { state ->
+                            state.copy(downloadingAttachmentId = null, errorMessage = null)
+                        }
+                        _reconnectEvents.send(Unit)
+                    } else {
+                        _state.update { state ->
+                            state.copy(
+                                downloadingAttachmentId = null,
+                                errorMessage = errorMessageFor(failure, "We could not open this document. Please try again."),
+                            )
+                        }
                     }
                 }
         }
@@ -368,10 +496,11 @@ class MailViewModel(
             repository: MailRepository,
             attachmentDownloader: AttachmentDownloader,
             knownSendersRepository: KnownSendersRepository,
+            session: MailSessionTicket?,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                MailViewModel(repository, attachmentDownloader, knownSendersRepository) as T
+                MailViewModel(repository, attachmentDownloader, knownSendersRepository, session) as T
         }
     }
 }

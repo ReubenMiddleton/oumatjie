@@ -15,6 +15,31 @@ stalling. Newest first within each section.
 
 ## Blocked
 
+### Static-analysis debt from the attachment-caching commit: fix, reformat, or re-baseline (2026-12-01)
+Commit `a9c5a07` ("cache attachments under filesystem-safe fingerprinted filenames") shipped
+with static checks red, and the reconnect work that followed could not make them green without
+touching files outside its scope. Two distinct parts:
+
+1. **Never-baselined findings in untouched files** — `AttachmentCache.kt`'s `utf8Truncate`
+   (detekt `ReturnCount`: 3 returns vs limit 2) and `standard:function-signature` findings in
+   `AttachmentCache.kt` and `util/DebugLog.kt`, plus an import-order finding in
+   `DebugLogTest.kt`. These fail `./gradlew detekt ktlintCheck` on a clean checkout of
+   `a9c5a07` itself, so CI on `main` is already red.
+2. **Baselined findings whose coordinates moved** — the ktlint baseline matches by
+   file:line:column, so the reconnect change's line additions re-fired ~20 previously accepted
+   style findings in files it legitimately edited (`GmailMailRepository.kt`,
+   `GmailAttachmentDownloader.kt`, `SessionViewModel.kt`, `MailScreens.kt`,
+   `MailViewModel.kt`, `GoogleAuthManager.kt`). The code those findings point at is unchanged
+   from before; only its line numbers moved.
+
+**Recommendation**: regenerate both baselines once (`./gradlew detektBaseline ktlintGenerateBaseline`)
+after deciding whether the ~14 never-baselined findings should be *fixed* instead (they are all
+small: one 3-return function, a handful of signature/expression-body styles, one import order)
+— regenerating silently absorbs them, fixing keeps the debt visible as zero. **To resolve**:
+say which you want for part 1 (fix the ~14, or baseline them alongside part 2's moved
+coordinates); part 2 then needs a baseline regeneration either way, which is a one-command
+follow-up to the reconnect change.
+
 ### OkHttp 4 → 5: your call whether to defer (Dependabot #9, still open — 2026-08-25)
 The other nine Dependabot PRs were tested and merged this session. This one was tested too and
 **does build clean** — debug, release/R8, and all 52 tests pass — but was deliberately left

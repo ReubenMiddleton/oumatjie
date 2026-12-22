@@ -1,11 +1,13 @@
 package com.granify.app.session
 
 /**
- * Remembers only *that* the user previously completed Google sign-in — never a token, never
- * an email address, just a boolean. [com.granify.app.auth.GoogleAuthManager.authorize] already
- * silently re-grants already-approved scopes with no UI, so this boolean is enough for
+ * Remembers *that* the user previously completed Google sign-in, and *which* verified Google
+ * account it was. Never a token, never a password. [com.granify.app.auth.GoogleAuthManager.authorize]
+ * silently re-grants already-approved scopes with no UI, so this is enough for
  * [SessionViewModel] to attempt a silent re-authorize on cold start and skip the sign-in
- * screen, without persisting anything sensitive.
+ * screen. The remembered address is not cosmetic: the silent restore verifies the profile it
+ * gets back against it, so a cold start can never silently adopt a different account's mail
+ * (an identity without a match ends the session instead — fail closed).
  *
  * See docs/ROADMAP.md's retrospective, "Session persistence was deferred too readily", and
  * docs/DECISIONS.md for why this exists as an interface (a plain DataStore-backed class would
@@ -16,6 +18,10 @@ package com.granify.app.session
  */
 interface SessionRepository {
     suspend fun hasSignedInBefore(): Boolean
-    suspend fun recordSignedIn()
+
+    /** The verified account the last successful sign-in belonged to, or null if unknown. */
+    suspend fun rememberedAccountEmail(): String?
+
+    suspend fun recordSignedIn(accountEmail: String)
     suspend fun clear()
 }

@@ -31,8 +31,7 @@ fun SignInScreen(
     uiState: SignInUiState,
     onContinueWithGoogle: () -> Unit,
     onTryDemo: () -> Unit,
-) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+) {    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -103,6 +102,32 @@ fun SignInScreen(
                 text = "The demo inbox uses sample messages. It does not connect to a real mailbox.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Startup state while a remembered session is being silently restored
+ * ([SessionState.Restoring]): neutral, accessible checking copy — nothing is sign-in
+ * actionable and nothing launches on its own until authentication resolves.
+ */
+@Composable
+fun CheckingYourMailScreen() {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(28.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "Checking your mail…",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
             )
         }
     }

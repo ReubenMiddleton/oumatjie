@@ -1,5 +1,6 @@
 package com.granify.app.auth
 
+import android.accounts.Account
 import android.content.Context
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -24,9 +25,18 @@ import kotlinx.coroutines.tasks.await
 class GoogleAuthManager(context: Context) : AuthManager {
     private val authorizationClient = Identity.getAuthorizationClient(context.applicationContext)
 
-    override suspend fun authorize(scopes: List<String>): AuthorizeOutcome {
+    override suspend fun authorize(scopes: List<String>, accountEmail: String?): AuthorizeOutcome {
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(scopes.map { Scope(it) })
+            .apply {
+                // When the caller names a verified session account, restrict this one
+                // request to it — silent or interactive — so another account's mail can
+                // never be authorized for that session (Codex HIGH 3). Null means the
+                // reader is establishing identity (initial sign-in) and must stay free to
+                // choose the account. Deliberately never setPrompt(SELECT_ACCOUNT)
+                // alongside a pinned account: Google documents it as overriding the pin.
+                accountEmail?.let { email -> setAccount(Account(email, GOOGLE_ACCOUNT_TYPE)) }
+            }
             .build()
         return try {
             toOutcome(authorizationClient.authorize(request).await())
@@ -68,5 +78,10 @@ class GoogleAuthManager(context: Context) : AuthManager {
                 "Tap Continue with Google whenever you're ready to try again."
         }
         return "Please try again, or use the demo inbox below."
+    }
+
+    private companion object {
+        /** The account type Google accounts are registered under on Android. */
+        const val GOOGLE_ACCOUNT_TYPE = "com.google"
     }
 }

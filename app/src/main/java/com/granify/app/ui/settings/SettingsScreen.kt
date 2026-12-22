@@ -211,5 +211,6 @@ private fun TextScaleOption(scale: TextScale, isSelected: Boolean, onSelect: () 
 private fun accountDescription(session: SessionState): String = when (session) {
     is SessionState.SignedIn -> session.email?.let { "Signed in as $it" } ?: "Signed in with Google"
     SessionState.Demo -> "Using the demo inbox with sample messages"
+    SessionState.Restoring -> "Checking your mail…"
     SessionState.SignedOut -> "Not signed in"
 }

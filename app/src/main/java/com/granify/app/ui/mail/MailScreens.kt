@@ -53,6 +53,7 @@ import com.granify.app.data.categories.MailCategory
 import com.granify.app.data.senders.KnownSendersRepository
 import com.granify.app.data.settings.SettingsRepository
 import com.granify.app.pdf.PdfViewerActivity
+import com.granify.app.session.SessionViewModel
 import com.granify.app.ui.components.ConfirmationDialog
 import com.granify.app.ui.components.ErrorScreen
 import com.granify.app.ui.components.InfoCardTone
@@ -62,9 +63,13 @@ import com.granify.app.ui.components.OumatjieHeroButton
 import com.granify.app.ui.components.OumatjieInfoCard
 import com.granify.app.ui.components.OumatjieSecondaryButton
 import com.granify.app.ui.components.OumatjieTertiaryButton
+import com.granify.app.session.MailSessionTicket
 
 @Composable
 fun MailRoute(
+    /** The ORIGINAL session ticket, passed end to end — never reconstructed (Codex HIGH 3). */
+    session: MailSessionTicket?,
+    sessionViewModel: SessionViewModel,
     repository: MailRepository,
     attachmentDownloader: AttachmentDownloader,
     knownSendersRepository: KnownSendersRepository,
@@ -74,9 +79,16 @@ fun MailRoute(
     onOpenSettings: () -> Unit,
 ) {
     val viewModel: MailViewModel = viewModel(
-        factory = MailViewModel.factory(repository, attachmentDownloader, knownSendersRepository),
+        factory = MailViewModel.factory(
+            repository,
+            attachmentDownloader,
+            knownSendersRepository,
+            session,
+        ),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val reconnectState by sessionViewModel.reconnectState.collectAsStateWithLifecycle()
+    val snapshot by sessionViewModel.snapshot.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -84,14 +96,35 @@ fun MailRoute(
     val anthropicApiKey by settingsRepository.anthropicApiKey.collectAsStateWithLifecycle(initialValue = null)
     val realProvider = anthropicApiKey?.let { key -> realAiProviderFor(key) }
 
+    // Session invalidation: the moment the authoritative snapshot's ticket is no longer this
+    // destination's exact ticket (object identity), stop every in-flight Gmail operation.
+    // Publication is separately gated by the ViewModel's own ticket liveness check.
+    LaunchedEffect(sessionViewModel) {
+        // Session invalidation: the moment the authoritative snapshot's ticket is no longer this
+        // destination's exact ticket (object identity), stop every in-flight Gmail operation.
+        // Publication is separately gated by the ViewModel's own ticket liveness check.
+        sessionViewModel.snapshot.collect { if (it.ticket !== session) viewModel.onSessionInvalidated() }
+    }
+
     LaunchedEffect(Unit) { viewModel.loadInbox() }
     LaunchedEffect(viewModel) {
-        viewModel.openDocumentEvents.collect { uriString ->
-            context.startActivity(PdfViewerActivity.createIntent(context, Uri.parse(uriString)))
+        // Re-check exact ownership when the event is consumed: a queued event for a session
+        // that has ended or been replaced (even a same-account replacement) must not open a
+        // viewer. Demo events carry a null ticket and always open.
+        viewModel.openDocumentEvents.collect { event ->
+            val sessionStillCurrent = event.session?.isCurrent() ?: true
+            if (sessionStillCurrent) {
+                context.startActivity(PdfViewerActivity.createIntent(context, Uri.parse(event.uriString)))
+            }
         }
     }
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collect { message -> snackbarHostState.showSnackbar(message) }
+    }
+    // A Gmail call found Google needs the reader's own confirmation: hand that to the single
+    // owner of reconnection (SessionViewModel), which raises the Connect again card.
+    LaunchedEffect(viewModel) {
+        viewModel.reconnectEvents.collect { sessionViewModel.onReauthNeeded() }
     }
     // Scam checking is triggered by opening a message, not by a separate button — but only
     // when a real provider is configured (never the demo heuristic; see ai/DemoAiProvider.kt)
@@ -109,43 +142,76 @@ fun MailRoute(
             modifier = Modifier.fillMaxSize().padding(padding),
             color = MaterialTheme.colorScheme.background,
         ) {
-            when {
-                state.isLoading -> LoadingScreen()
-                state.selectedMessage != null -> MessageScreen(
-                    message = state.selectedMessage!!,
-                    errorMessage = state.errorMessage,
-                    downloadingAttachmentId = state.downloadingAttachmentId,
-                    isFirstContact = state.selectedMessage!!.summary.id in state.firstContactMessageIds,
-                    scamCheck = state.scamCheck,
-                    aiFeaturesEnabled = aiFeaturesEnabled,
-                    hasRealAiProvider = realProvider != null,
-                    summary = state.summary,
-                    onBack = viewModel::closeMessage,
-                    onDone = viewModel::finishMessage,
-                    onMoveToTrash = viewModel::moveSelectedMessageToTrash,
-                    onOpenAttachment = viewModel::openAttachment,
-                    startExternalActivity = { intent -> context.startActivity(intent) },
-                    onSummarize = {
-                        viewModel.summarizeSelectedMessage(
-                            provider = realProvider ?: demoAiProvider,
-                            isDemo = realProvider == null,
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (reconnectState.isNeeded) {
+                    // The in-place "Connect again" card (docs/DECISIONS.md, "Google needs to
+                    // reconnect"): shown wherever the reader is, never launching anything on
+                    // its own — the consent screen appears only from the button tap, and a
+                    // cancelled consent screen just brings this card back.
+                    OumatjieInfoCard(
+                        tone = InfoCardTone.Highlight,
+                        contentSpacing = 12.dp,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                    ) {
+                        Text(
+                            text = reconnectState.message
+                                ?: "Google needs to reconnect so you can continue reading your emails.",
+                            style = MaterialTheme.typography.bodyLarge,
                         )
-                    },
-                )
-                state.errorMessage != null -> ErrorScreen(
-                    message = state.errorMessage.orEmpty(),
-                    onTryAgain = viewModel::loadInbox,
-                )
-                else -> InboxScreen(
-                    messages = state.inbox,
-                    firstContactMessageIds = state.firstContactMessageIds,
-                    categoryByMessageId = state.categoryByMessageId,
-                    isRefreshing = state.isRefreshing,
-                    refreshErrorMessage = state.refreshErrorMessage,
-                    onRefresh = viewModel::refreshInbox,
-                    onOpen = viewModel::openMessage,
-                    onOpenSettings = onOpenSettings,
-                )
+                        if (reconnectState.isConnecting) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularProgressIndicator()
+                                Text("Connecting to Google…", style = MaterialTheme.typography.titleLarge)
+                            }
+                        } else {
+                            OumatjieHeroButton(
+                                label = "Connect again",
+                                onClick = sessionViewModel::connectAgain,
+                            )
+                        }
+                    }
+                }
+                when {
+                    state.isLoading -> LoadingScreen()
+                    state.selectedMessage != null -> MessageScreen(
+                        message = state.selectedMessage!!,
+                        errorMessage = state.errorMessage,
+                        downloadingAttachmentId = state.downloadingAttachmentId,
+                        isFirstContact = state.selectedMessage!!.summary.id in state.firstContactMessageIds,
+                        scamCheck = state.scamCheck,
+                        aiFeaturesEnabled = aiFeaturesEnabled,
+                        hasRealAiProvider = realProvider != null,
+                        summary = state.summary,
+                        onBack = viewModel::closeMessage,
+                        onDone = viewModel::finishMessage,
+                        onMoveToTrash = viewModel::moveSelectedMessageToTrash,
+                        onOpenAttachment = viewModel::openAttachment,
+                        startExternalActivity = { intent -> context.startActivity(intent) },
+                        onSummarize = {
+                            viewModel.summarizeSelectedMessage(
+                                provider = realProvider ?: demoAiProvider,
+                                isDemo = realProvider == null,
+                            )
+                        },
+                    )
+                    state.errorMessage != null -> ErrorScreen(
+                        message = state.errorMessage.orEmpty(),
+                        onTryAgain = viewModel::loadInbox,
+                    )
+                    else -> InboxScreen(
+                        messages = state.inbox,
+                        firstContactMessageIds = state.firstContactMessageIds,
+                        categoryByMessageId = state.categoryByMessageId,
+                        isRefreshing = state.isRefreshing,
+                        refreshErrorMessage = state.refreshErrorMessage,
+                        onRefresh = viewModel::refreshInbox,
+                        onOpen = viewModel::openMessage,
+                        onOpenSettings = onOpenSettings,
+                    )
+                }
             }
         }
     }
