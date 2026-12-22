@@ -3,6 +3,7 @@ package com.granify.app.data.gmail
 import com.granify.app.auth.AuthManager
 import com.granify.app.auth.AuthorizeOutcome
 import com.granify.app.auth.GmailScopes
+import com.granify.app.auth.authorizeWithTimeout
 import com.granify.app.data.InboxLoad
 import com.granify.app.data.MailAuthException
 import com.granify.app.data.MailAuthReason
@@ -12,114 +13,118 @@ import com.granify.app.session.MailSessionTicket
 import com.granify.app.util.logSwallowed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import retrofit2.HttpException
 
 /**
  * Reads and updates Gmail through the real REST API.
  *
  * Every operation carries its session's [MailSessionTicket], and authorization names the
  * ticket's verified account explicitly — a session's requests can never silently authorize
- * against the device's default account (Codex HIGH 3). Before each HTTP dispatch the ticket
+ * against the device's default account. Before each HTTP dispatch the ticket
  * is re-checked: a request whose session was invalidated between its start and its dispatch
  * stops with a cancellation-style exception instead of talking to Gmail, while a request
  * that was already dispatched when the session ended may complete — its result is discarded
  * by the caller's own session checks, and an already-dispatched write is never claimed to
  * be undoable.
  */
-class GmailMailRepository(
-    private val api: GmailApiService,
-    private val authManager: AuthManager,
-) : MailRepository {
+class GmailMailRepository(private val api: GmailApiService, private val authManager: AuthManager) : MailRepository {
 
-    override suspend fun loadInbox(session: MailSessionTicket?): InboxLoad = coroutineScope {
-        val ticket = requireNotNull(session) { "Gmail operations require a session ticket." }
-        // Boundary check on entry: a request whose session was already invalidated must not
-        // even authorize (Codex HIGH 3).
-        ticket.ensureCurrent()
-        val token = authHeader(ticket)
-        ticket.ensureCurrent()
-        val refs = api.listMessages(token).messages
+    override suspend fun loadInbox(session: MailSessionTicket?): InboxLoad = withAuthorization(session) { token ->
+        val ticket = requireNotNull(session)
+        val page = api.listMessages(token)
         // Each message is fetched independently and a single failure (a transient blip, or a
         // message deleted between listing and fetching) is dropped rather than failing the
         // whole inbox — showing the 24 that loaded beats a blank error screen over 1 that
         // didn't, and there is nothing actionable a user could do about it anyway.
         // isComplete tells a later refresh apart from that first paint: zero listed ids is a
         // genuinely empty inbox, and any null fetch means the page is incomplete.
-        ticket.ensureCurrent()
-        val fetched = refs.map { ref -> async { fetchMessageOrNull(token, ref.id) } }.map { it.await() }
+        val fetched = coroutineScope {
+            page.messages.map { ref -> async { fetchMessageOrNull(token, ref.id, ticket) } }.awaitAll()
+        }
         InboxLoad(
             messages = fetched.mapNotNull { it?.toSummary() },
             isComplete = fetched.none { it == null },
+            hasMore = page.nextPageToken != null,
         )
     }
 
-    private suspend fun fetchMessageOrNull(token: String, id: String): GmailMessage? = try {
+    private suspend fun fetchMessageOrNull(token: String, id: String, ticket: MailSessionTicket): GmailMessage? = try {
+        ticket.ensureCurrent()
         api.getMessage(token, id)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         // Dropping the message is deliberate (see the comment above). Keeping the cause in debug
-        // builds matters here more than anywhere else: if every fetch fails — an expired token,
-        // a wrong scope — this returns an empty inbox with no error shown at all, which is
-        // indistinguishable from "you have no mail". See DebugLog.
+        // builds matters here: if every fetch fails — an expired token, a wrong scope — the
+        // caller only learns that the page is incomplete, not why. See DebugLog.
         logSwallowed(LOG_TAG, "could not fetch one message; dropping it from the inbox", e)
         null
     }
 
-    override suspend fun loadMessage(id: String, session: MailSessionTicket?): MailMessage {
-        val ticket = requireNotNull(session) { "Gmail operations require a session ticket." }
-        ticket.ensureCurrent()
-        val token = authHeader(ticket)
-        ticket.ensureCurrent()
-        return api.getMessage(token, id).toMailMessage()
-    }
+    override suspend fun loadMessage(id: String, session: MailSessionTicket?): MailMessage =
+        withAuthorization(session) { token -> api.getMessage(token, id).toMailMessage() }
 
     override suspend fun markDone(id: String, session: MailSessionTicket?) {
-        val ticket = requireNotNull(session) { "Gmail operations require a session ticket." }
-        ticket.ensureCurrent()
-        val token = authHeader(ticket)
-        ticket.ensureCurrent()
-        api.modifyMessage(token, id, GmailModifyRequest(removeLabelIds = listOf("UNREAD")))
+        withAuthorization(session) { token ->
+            api.modifyMessage(token, id, GmailModifyRequest(removeLabelIds = listOf("UNREAD")))
+        }
     }
 
     override suspend fun moveToTrash(id: String, session: MailSessionTicket?) {
-        val ticket = requireNotNull(session) { "Gmail operations require a session ticket." }
-        ticket.ensureCurrent()
-        val token = authHeader(ticket)
-        ticket.ensureCurrent()
-        api.trashMessage(token, id)
+        withAuthorization(session) { token -> api.trashMessage(token, id) }
     }
 
-    /** The signed-in address, for "Signed in as …" display copy. */
     /**
-     * [accessToken] is passed in rather than fetched via [authHeader] here, deliberately: every
+     * The address behind a token that was just granted.
+     *
+     * [accessToken] is passed in rather than fetched via [withAuthorization] here, deliberately: every
      * caller of this already just received a fresh [AuthorizeOutcome.Granted] token a moment
-     * ago (see [com.granify.app.session.SessionViewModel.handleVerifiedSignInOutcome]) —
-     * re-deriving it via another [authHeader] call would silently re-invoke
+     * ago (see `session/AuthorizationFlow`) —
+     * re-deriving it that way would silently re-invoke
      * [AuthManager.authorize] a second time per sign-in, which is exactly the bug
      * `SessionViewModelTest` caught (the test asserts `authorize()` is called exactly once for
      * a silent re-auth).
      */
-    suspend fun fetchAccountEmail(accessToken: String): String =
-        api.getProfile("Bearer $accessToken").emailAddress
+    suspend fun fetchAccountEmail(accessToken: String): String = api.getProfile("Bearer $accessToken").emailAddress
 
-    private suspend fun authHeader(ticket: MailSessionTicket): String {
-        return when (
-            val outcome = authManager.authorize(REQUIRED_SCOPES, ticket.accountEmail)
-        ) {
-            is AuthorizeOutcome.Granted -> "Bearer ${outcome.accessToken}"
+    /**
+     * Runs one Gmail request with [session]'s own token. If Gmail refuses that token it is
+     * discarded, so the reader's next try gets a fresh answer from Google instead of the same
+     * refusal. The request itself is never repeated here.
+     */
+    suspend fun <T> withAuthorization(session: MailSessionTicket?, request: suspend (token: String) -> T): T {
+        val token = authorizeFor(requireNotNull(session) { NO_TICKET })
+        try {
+            return request("Bearer $token")
+        } catch (e: HttpException) {
+            if (e.code() == HTTP_UNAUTHORIZED) authManager.discardToken(token)
+            throw e
+        }
+    }
+
+    /**
+     * The token for one request of [ticket]'s session, for exactly that session's
+     * account. Checked before authorizing and again before returning, because the session can end
+     * while Google is being asked: a dead session neither authorizes nor sends anything.
+     */
+    private suspend fun authorizeFor(ticket: MailSessionTicket): String {
+        ticket.ensureCurrent()
+        val outcome = authManager.authorizeWithTimeout(REQUIRED_SCOPES, ticket.accountEmail)
+        ticket.ensureCurrent()
+        return when (outcome) {
+            is AuthorizeOutcome.Granted -> outcome.accessToken
             is AuthorizeOutcome.ResolutionRequired ->
-                throw MailAuthException(
-                    "Please sign in again to continue.",
-                    MailAuthReason.RESOLUTION_REQUIRED,
-                )
-            is AuthorizeOutcome.Failed ->
-                throw MailAuthException(outcome.message, MailAuthReason.AUTH_FAILED)
+                throw MailAuthException("Please sign in again to continue.", MailAuthReason.RESOLUTION_REQUIRED)
+            is AuthorizeOutcome.Failed -> throw MailAuthException(outcome.message, MailAuthReason.AUTH_FAILED)
         }
     }
 
     companion object {
         private const val LOG_TAG = "GmailMailRepository"
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val NO_TICKET = "Gmail operations require a session ticket."
 
         // Both scopes are requested together at sign-in (docs/SETUP.md step 7: gmail.modify
         // is added once Done/Trash behavior exists, which it now does), so this should

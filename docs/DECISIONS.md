@@ -11,6 +11,25 @@ way while building it, and what's still open. Newest entries at the top of each 
 - **Gap** — known-incomplete, deliberately deferred, or unverifiable in the current
   environment. Not a bug list — a "here's what 'done' doesn't cover yet" list.
 
+## Verification summary (2026-12-22, sign-in and reconnection recovery)
+
+Run against the finished sign-in and reconnection work, with `compileSdk = 37`:
+
+- `./gradlew testDebugUnitTest`: 204 unit tests, 0 failures.
+- `./gradlew detekt ktlintCheck`: clean, with both baseline files unchanged.
+- `./gradlew assembleDebug assembleRelease compileDebugAndroidTestKotlin`: successful. The release
+  APK is unsigned.
+- Independently reviewed in rounds until the last corrections were covered too; every defect that
+  was reproduced or explained was fixed.
+
+**Not proven.** This round used no emulator, no Gmail account and no Google Cloud project:
+
+- Rotation, Android closing the app behind Google's screen, and the document viewer closing are
+  covered by unit tests of the logic only. `ConsentLauncher`, `FollowSession` and the viewer have
+  no instrumented test and have not been watched on an emulator since this change.
+- Nothing has run against real Gmail or a real Google consent screen.
+- The release build has never been launched.
+
 ## Verification summary (2026-08-25, first local session with a real toolchain)
 
 **This is the first entry in this file that can say "compiled and run" rather than
@@ -126,7 +145,66 @@ What "verified" actually means for this snapshot, so it doesn't need to be re-de
 
 ## Decisions
 
+### Sign-in ownership, unverified accounts and mail that did not load (2026-12-22)
+Completes the 2026-12-01 reconnect work below. Where the two differ, this entry applies.
+
+**One owner for the session.** `session/SessionLedger` alone decides which attempt may sign in and
+which mail session is current. Every attempt re-checks ownership after each wait, so an answer
+that arrives after a sign-out, a newer attempt or the demo changes nothing, on screen or on disk.
+Every mail request, download and document event carries the `MailSessionTicket` of its own
+session. A ticket never becomes valid again, even when the same account signs back in.
+
+**Google's screen gives one answer, to the attempt that opened it.** Cancelling, or a screen that
+cannot open, brings back **Connect again** or **Continue with Google**. Rotation re-attaches to the
+open screen instead of opening another. If Android closed the app meanwhile, the old answer is
+ignored and startup checks the account afresh. One tap opens at most one Google screen.
+
+**Not being able to check is not the same as signed out.** `SessionState.Unavailable` is new. When
+Google or the profile lookup gives no answer at startup, the account stays remembered, no mail is
+shown, and the reader gets **Try again** and **Sign in again**. The account is forgotten only on
+sign-out, when Google says definitively that it cannot be used, or when the verified account is a
+different one or has no address. This closes the "cold-start flag retention" item that the entry
+below left open. The cost: a reconnect whose check cannot finish still closes the open message.
+
+**A refused token is dropped, not blamed on the connection.** When a request or the
+account check gets an HTTP 401, the token is removed from Play services' cache, so the next try
+gets a new answer. Startup asks once more by itself; requests are never repeated, so no write
+happens twice. Any other error counts as "no answer", because Gmail also uses 403 when it is only
+busy. Each wait for Google's permission or account check stops after 30 seconds.
+
+**The inbox is called empty only when it is known to be.** That needs a complete load with no
+further pages, and a later check that fails or is incomplete ends that certainty. A first load that found messages but could read none is an error. One that read
+some shows them and says that some are missing. Rotation and Settings no longer reload the inbox
+or close the open message.
+
+**Documents belong to one session.** Each download has its own folder. Closing the viewer deletes
+only its own document, and ending the session closes the viewer and deletes every document. This
+replaces the 2026-08-17 decision to clear the whole cache when the viewer closes: Android can
+finish the old viewer after the next document has opened. A document never opens while Oumatjie is
+in the background; it waits until the reader returns, and opens only if they are still on that
+message.
+
+**Leaving the demo never forgets a real account**, and **known senders are kept per account**, so a
+sender one account knows is still a first contact for another. The lists stay on the phone after
+sign-out, under a hashed name, so signing back in does not mark every sender as new.
+
+**Static checks were fixed in code.** No baseline was regenerated.
+
+**Release blocker, still open:** if one message can never be read, every later check counts as
+incomplete, so new mail does not appear until the app restarts. This follows from the 2026-10-05
+refresh decision. The owner decided on 2026-12-22 that it must be resolved before the family
+release; see `docs/ROADMAP.md`.
+
+**Known limits, accepted for now:**
+- If the phone's storage fails while the remembered account is read or written, the app can crash.
+- If Android closes the app during a first sign-in, the reader sees the plain sign-in screen and
+  has to tap once more.
+
 ### Google needs to reconnect: an in-place Connect again card, account-bound authorization, fail-closed identity checks (2026-12-01)
+**Partly superseded by the 2026-12-22 entry above**, which covers an account that could not be
+checked, who may authorize, and what happens to the remembered account. `AuthManager.bindAccount`
+no longer exists: each request names its account.
+
 Mid-session, Google can ask for the reader's own confirmation again — a real Gmail session hit
 `ResolutionRequired` while reading mail. Until now that surfaced as a generic authorization
 error whose only action re-failed, with no way to reconnect short of killing the app or
@@ -922,6 +1000,9 @@ with no working compiler (see the Verification summary addendum) and a narrow, w
 surface was preferred over a more expressive one.
 
 ### Session persistence implemented as a remembered boolean plus a silent re-authorize attempt (2026-08-24)
+**Superseded in part**: the verified account address is stored too (2026-12-01), and a failure that
+is only temporary keeps the account (2026-12-22).
+
 New `session/SessionRepository` interface (`hasSignedInBefore`, `recordSignedIn`, `clear`) backed
 by `session/DataStoreSessionRepository`, storing exactly one boolean, never a token or email.
 `SessionViewModel` now calls a private `attemptSilentSignIn()` from `init {}`: if the flag is set,
@@ -1314,6 +1395,8 @@ R8, so it's kept whole rather than trusted to shrink safely. See "Verification s
 for how the resulting release build was actually checked.
 
 ### Attachment cache is cleared on PDF viewer close, not per-file (2026-08-17)
+**Superseded 2026-12-22**: each document now has its own folder and is deleted on its own.
+
 `PdfViewerActivity.onDestroy()` (guarded by `isFinishing`, so it doesn't fire on rotation)
 calls `AttachmentCache.clear()` — wiping the *entire* attachment cache directory — rather than
 deleting just the one file that screen opened.

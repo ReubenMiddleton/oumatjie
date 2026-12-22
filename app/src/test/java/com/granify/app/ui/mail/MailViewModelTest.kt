@@ -369,7 +369,7 @@ class MailViewModelTest {
     }
 
     @Test
-    fun loadInbox_showsAnIncompletePage() = runTest {
+    fun loadInbox_showsAnIncompletePageAndSaysSo() = runTest {
         val partial = summary()
         val repository = FakeMailRepository().apply {
             inboxResults = listOf(InboxLoad(listOf(partial), isComplete = false))
@@ -379,8 +379,57 @@ class MailViewModelTest {
         viewModel.loadInbox()
 
         assertEquals(listOf(partial.id), viewModel.state.value.inbox.map { it.id })
-        assertNull(viewModel.state.value.refreshErrorMessage)
+        assertNotNull(viewModel.state.value.refreshErrorMessage)
+        assertFalse(viewModel.state.value.isWholeInbox)
         assertFalse(viewModel.state.value.isLoading)
+    }
+
+    @Test
+    fun trashingTheOnlyShownMessage_whenMoreMailExists_doesNotClaimAnEmptyInbox() = runTest {
+        val repository = FakeMailRepository().apply {
+            inboxResults = listOf(InboxLoad(listOf(summary()), isComplete = true, hasMore = true))
+        }
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+        viewModel.openMessage(summary().id)
+        viewModel.moveSelectedMessageToTrash()
+
+        assertEquals(emptyList<String>(), viewModel.state.value.inbox.map { it.id })
+        assertFalse(viewModel.state.value.isWholeInbox)
+    }
+
+    @Test
+    fun incompleteRefresh_ofAnEmptyInbox_stopsCallingItEmpty() = runTest {
+        val repository = FakeMailRepository().apply {
+            inboxResults = listOf(
+                InboxLoad(emptyList(), isComplete = true),
+                InboxLoad(emptyList(), isComplete = false),
+            )
+        }
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+        assertTrue(viewModel.state.value.isWholeInbox)
+
+        viewModel.refreshInbox()
+
+        assertFalse(viewModel.state.value.isWholeInbox)
+        assertNotNull(viewModel.state.value.refreshErrorMessage)
+    }
+
+    @Test
+    fun failedRefresh_ofAnEmptyInbox_stopsCallingItEmpty() = runTest {
+        val repository = FakeMailRepository().apply {
+            inboxResults = listOf(InboxLoad(emptyList(), isComplete = true))
+            failInboxOnCall = 2
+        }
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+        assertTrue(viewModel.state.value.isWholeInbox)
+
+        viewModel.refreshInbox()
+
+        assertFalse(viewModel.state.value.isWholeInbox)
+        assertNotNull(viewModel.state.value.refreshErrorMessage)
     }
 
     @Test
@@ -451,6 +500,7 @@ class MailViewModelTest {
         val updated = state.withLoadedInbox(
             LoadedInbox(
                 messages = listOf(summary(id = "new")),
+                isWholeInbox = true,
                 firstContactMessageIds = setOf("new"),
                 categoryByMessageId = mapOf("new" to StarterCategories.Bills),
             ),
@@ -723,13 +773,13 @@ class MailViewModelTest {
         }
     }
 
-    private class FakeKnownSendersRepository(
-        alreadyKnown: Set<String> = emptySet(),
-    ) : KnownSendersRepository {
+    private class FakeKnownSendersRepository(alreadyKnown: Set<String> = emptySet()) : KnownSendersRepository {
         val recorded = mutableSetOf<String>().apply { addAll(alreadyKnown.map { it.lowercase() }) }
 
-        override suspend fun isFirstContact(address: String): Boolean =
-            address.isNotBlank() && address.lowercase() !in recorded
+        override suspend fun isFirstContact(address: String): Boolean {
+            val isKnown = address.lowercase() in recorded
+            return address.isNotBlank() && !isKnown
+        }
 
         override suspend fun recordSeen(addresses: Collection<String>) {
             recorded += addresses.filter { it.isNotBlank() }.map { it.lowercase() }

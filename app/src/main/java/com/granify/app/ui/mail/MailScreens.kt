@@ -1,7 +1,6 @@
 package com.granify.app.ui.mail
 
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -18,208 +17,39 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.granify.app.ai.AiProvider
 import com.granify.app.ai.ScamAssessment
 import com.granify.app.data.MailAttachment
 import com.granify.app.data.MailLink
 import com.granify.app.data.MailMessage
-import com.granify.app.data.MailRepository
 import com.granify.app.data.MailSummary
-import com.granify.app.data.attachments.AttachmentDownloader
 import com.granify.app.data.categories.MailCategory
-import com.granify.app.data.senders.KnownSendersRepository
-import com.granify.app.data.settings.SettingsRepository
-import com.granify.app.pdf.PdfViewerActivity
-import com.granify.app.session.SessionViewModel
 import com.granify.app.ui.components.ConfirmationDialog
-import com.granify.app.ui.components.ErrorScreen
 import com.granify.app.ui.components.InfoCardTone
-import com.granify.app.ui.components.LoadingScreen
 import com.granify.app.ui.components.OumatjieButton
 import com.granify.app.ui.components.OumatjieHeroButton
 import com.granify.app.ui.components.OumatjieInfoCard
 import com.granify.app.ui.components.OumatjieSecondaryButton
 import com.granify.app.ui.components.OumatjieTertiaryButton
-import com.granify.app.session.MailSessionTicket
 
 @Composable
-fun MailRoute(
-    /** The ORIGINAL session ticket, passed end to end — never reconstructed (Codex HIGH 3). */
-    session: MailSessionTicket?,
-    sessionViewModel: SessionViewModel,
-    repository: MailRepository,
-    attachmentDownloader: AttachmentDownloader,
-    knownSendersRepository: KnownSendersRepository,
-    settingsRepository: SettingsRepository,
-    demoAiProvider: AiProvider,
-    realAiProviderFor: (apiKey: String) -> AiProvider,
-    onOpenSettings: () -> Unit,
-) {
-    val viewModel: MailViewModel = viewModel(
-        factory = MailViewModel.factory(
-            repository,
-            attachmentDownloader,
-            knownSendersRepository,
-            session,
-        ),
-    )
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val reconnectState by sessionViewModel.reconnectState.collectAsStateWithLifecycle()
-    val snapshot by sessionViewModel.snapshot.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    val aiFeaturesEnabled by settingsRepository.aiFeaturesEnabled.collectAsStateWithLifecycle(initialValue = false)
-    val anthropicApiKey by settingsRepository.anthropicApiKey.collectAsStateWithLifecycle(initialValue = null)
-    val realProvider = anthropicApiKey?.let { key -> realAiProviderFor(key) }
-
-    // Session invalidation: the moment the authoritative snapshot's ticket is no longer this
-    // destination's exact ticket (object identity), stop every in-flight Gmail operation.
-    // Publication is separately gated by the ViewModel's own ticket liveness check.
-    LaunchedEffect(sessionViewModel) {
-        // Session invalidation: the moment the authoritative snapshot's ticket is no longer this
-        // destination's exact ticket (object identity), stop every in-flight Gmail operation.
-        // Publication is separately gated by the ViewModel's own ticket liveness check.
-        sessionViewModel.snapshot.collect { if (it.ticket !== session) viewModel.onSessionInvalidated() }
-    }
-
-    LaunchedEffect(Unit) { viewModel.loadInbox() }
-    LaunchedEffect(viewModel) {
-        // Re-check exact ownership when the event is consumed: a queued event for a session
-        // that has ended or been replaced (even a same-account replacement) must not open a
-        // viewer. Demo events carry a null ticket and always open.
-        viewModel.openDocumentEvents.collect { event ->
-            val sessionStillCurrent = event.session?.isCurrent() ?: true
-            if (sessionStillCurrent) {
-                context.startActivity(PdfViewerActivity.createIntent(context, Uri.parse(event.uriString)))
-            }
-        }
-    }
-    LaunchedEffect(viewModel) {
-        viewModel.snackbarMessages.collect { message -> snackbarHostState.showSnackbar(message) }
-    }
-    // A Gmail call found Google needs the reader's own confirmation: hand that to the single
-    // owner of reconnection (SessionViewModel), which raises the Connect again card.
-    LaunchedEffect(viewModel) {
-        viewModel.reconnectEvents.collect { sessionViewModel.onReauthNeeded() }
-    }
-    // Scam checking is triggered by opening a message, not by a separate button — but only
-    // when a real provider is configured (never the demo heuristic; see ai/DemoAiProvider.kt)
-    // and only when the user has explicitly turned AI features on (docs/AI_ASSISTANT.md,
-    // "Trigger model").
-    LaunchedEffect(state.selectedMessage?.summary?.id, aiFeaturesEnabled, anthropicApiKey) {
-        val provider = realProvider
-        if (aiFeaturesEnabled && provider != null && state.selectedMessage != null) {
-            viewModel.checkForScamSignals(provider)
-        }
-    }
-
-    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-        Surface(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            color = MaterialTheme.colorScheme.background,
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                if (reconnectState.isNeeded) {
-                    // The in-place "Connect again" card (docs/DECISIONS.md, "Google needs to
-                    // reconnect"): shown wherever the reader is, never launching anything on
-                    // its own — the consent screen appears only from the button tap, and a
-                    // cancelled consent screen just brings this card back.
-                    OumatjieInfoCard(
-                        tone = InfoCardTone.Highlight,
-                        contentSpacing = 12.dp,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
-                    ) {
-                        Text(
-                            text = reconnectState.message
-                                ?: "Google needs to reconnect so you can continue reading your emails.",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        if (reconnectState.isConnecting) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                CircularProgressIndicator()
-                                Text("Connecting to Google…", style = MaterialTheme.typography.titleLarge)
-                            }
-                        } else {
-                            OumatjieHeroButton(
-                                label = "Connect again",
-                                onClick = sessionViewModel::connectAgain,
-                            )
-                        }
-                    }
-                }
-                when {
-                    state.isLoading -> LoadingScreen()
-                    state.selectedMessage != null -> MessageScreen(
-                        message = state.selectedMessage!!,
-                        errorMessage = state.errorMessage,
-                        downloadingAttachmentId = state.downloadingAttachmentId,
-                        isFirstContact = state.selectedMessage!!.summary.id in state.firstContactMessageIds,
-                        scamCheck = state.scamCheck,
-                        aiFeaturesEnabled = aiFeaturesEnabled,
-                        hasRealAiProvider = realProvider != null,
-                        summary = state.summary,
-                        onBack = viewModel::closeMessage,
-                        onDone = viewModel::finishMessage,
-                        onMoveToTrash = viewModel::moveSelectedMessageToTrash,
-                        onOpenAttachment = viewModel::openAttachment,
-                        startExternalActivity = { intent -> context.startActivity(intent) },
-                        onSummarize = {
-                            viewModel.summarizeSelectedMessage(
-                                provider = realProvider ?: demoAiProvider,
-                                isDemo = realProvider == null,
-                            )
-                        },
-                    )
-                    state.errorMessage != null -> ErrorScreen(
-                        message = state.errorMessage.orEmpty(),
-                        onTryAgain = viewModel::loadInbox,
-                    )
-                    else -> InboxScreen(
-                        messages = state.inbox,
-                        firstContactMessageIds = state.firstContactMessageIds,
-                        categoryByMessageId = state.categoryByMessageId,
-                        isRefreshing = state.isRefreshing,
-                        refreshErrorMessage = state.refreshErrorMessage,
-                        onRefresh = viewModel::refreshInbox,
-                        onOpen = viewModel::openMessage,
-                        onOpenSettings = onOpenSettings,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InboxScreen(
+internal fun InboxScreen(
     messages: List<MailSummary>,
+    isWholeInbox: Boolean,
     firstContactMessageIds: Set<String>,
     categoryByMessageId: Map<String, MailCategory>,
     isRefreshing: Boolean,
@@ -278,7 +108,11 @@ private fun InboxScreen(
         if (messages.isEmpty()) {
             item {
                 Text(
-                    text = "Your inbox is empty right now.",
+                    text = if (isWholeInbox) {
+                        "Your inbox is empty right now."
+                    } else {
+                        "Your mail is not all loaded yet. Tap Check for new mail to load it."
+                    },
                     style = MaterialTheme.typography.titleLarge,
                 )
             }
@@ -405,7 +239,7 @@ private fun MailCard(
 }
 
 @Composable
-private fun MessageScreen(
+internal fun MessageScreen(
     message: MailMessage,
     errorMessage: String?,
     downloadingAttachmentId: String?,
@@ -430,7 +264,10 @@ private fun MessageScreen(
         buildString {
             append("Message from ${message.summary.senderName}. ")
             append("Subject: ${message.summary.subject}. ")
-            message.bodyParagraphs.forEach { append(it); append(". ") }
+            message.bodyParagraphs.forEach {
+                append(it)
+                append(". ")
+            }
         }
     }
 
@@ -585,11 +422,7 @@ private fun FirstContactBanner(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ScamCheckBanner(
-    scamCheck: ScamCheckUiState,
-    aiFeaturesEnabled: Boolean,
-    hasRealAiProvider: Boolean,
-) {
+private fun ScamCheckBanner(scamCheck: ScamCheckUiState, aiFeaturesEnabled: Boolean, hasRealAiProvider: Boolean) {
     when {
         !aiFeaturesEnabled -> Unit // App behaves identically to one without this feature at all.
         !hasRealAiProvider -> Text(
@@ -649,11 +482,7 @@ private fun SummarySection(summary: SummaryUiState, onSummarize: () -> Unit) {
 }
 
 @Composable
-private fun AttachmentCard(
-    attachment: MailAttachment,
-    isDownloading: Boolean,
-    onOpen: () -> Unit,
-) {
+private fun AttachmentCard(attachment: MailAttachment, isDownloading: Boolean, onOpen: () -> Unit) {
     OumatjieInfoCard(tone = InfoCardTone.Highlight, contentSpacing = 10.dp) {
         Text("Document", style = MaterialTheme.typography.labelLarge)
         Text(

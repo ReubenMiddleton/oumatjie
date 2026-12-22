@@ -35,6 +35,7 @@ import com.granify.app.ui.components.OumatjieTertiaryButton
 @Composable
 fun SettingsScreen(
     settingsRepository: SettingsRepository,
+    /** Only described here; signing out is [onSignOut]'s job. */
     session: SessionState,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
@@ -212,5 +213,5 @@ private fun accountDescription(session: SessionState): String = when (session) {
     is SessionState.SignedIn -> session.email?.let { "Signed in as $it" } ?: "Signed in with Google"
     SessionState.Demo -> "Using the demo inbox with sample messages"
     SessionState.Restoring -> "Checking your mail…"
-    SessionState.SignedOut -> "Not signed in"
+    SessionState.SignedOut, SessionState.Unavailable -> "Not signed in"
 }

@@ -3,14 +3,20 @@ package com.granify.app.auth
 import android.accounts.Account
 import android.content.Context
 import android.content.Intent
+import com.google.android.gms.auth.api.identity.AuthorizationClient
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
+import com.granify.app.util.logSwallowed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 
 /**
  * Requests Gmail scopes through Google Play services' Authorization API. This identifies the
@@ -22,8 +28,8 @@ import kotlinx.coroutines.tasks.await
  * documented [ApiException] (Play services missing/outdated, etc.) are still turned into
  * [AuthorizeOutcome.Failed] rather than left to crash the caller.
  */
-class GoogleAuthManager(context: Context) : AuthManager {
-    private val authorizationClient = Identity.getAuthorizationClient(context.applicationContext)
+class GoogleAuthManager(private val authorizationClient: AuthorizationClient) : AuthManager {
+    constructor(context: Context) : this(Identity.getAuthorizationClient(context.applicationContext))
 
     override suspend fun authorize(scopes: List<String>, accountEmail: String?): AuthorizeOutcome {
         val request = AuthorizationRequest.builder()
@@ -31,7 +37,7 @@ class GoogleAuthManager(context: Context) : AuthManager {
             .apply {
                 // When the caller names a verified session account, restrict this one
                 // request to it — silent or interactive — so another account's mail can
-                // never be authorized for that session (Codex HIGH 3). Null means the
+                // never be authorized for that session. Null means the
                 // reader is establishing identity (initial sign-in) and must stay free to
                 // choose the account. Deliberately never setPrompt(SELECT_ACCOUNT)
                 // alongside a pinned account: Google documents it as overriding the pin.
@@ -41,20 +47,30 @@ class GoogleAuthManager(context: Context) : AuthManager {
         return try {
             toOutcome(authorizationClient.authorize(request).await())
         } catch (e: CancellationException) {
-            throw e
+            // Play services can cancel its own task. Only our own cancellation may pass silently.
+            coroutineContext.ensureActive()
+            failed(e)
         } catch (e: Exception) {
-            AuthorizeOutcome.Failed(describe(e))
+            failed(e)
         }
     }
 
-    override fun resolveAuthorizationResult(data: Intent?): AuthorizeOutcome {
-        return try {
-            toOutcome(authorizationClient.getAuthorizationResultFromIntent(data))
-        } catch (e: CancellationException) {
-            throw e
+    override suspend fun discardToken(accessToken: String) {
+        try {
+            val request = ClearTokenRequest.builder().setToken(accessToken).build()
+            withTimeoutOrNull(DISCARD_TIMEOUT_MILLIS) { authorizationClient.clearToken(request).await() }
         } catch (e: Exception) {
-            AuthorizeOutcome.Failed(describe(e))
+            coroutineContext.ensureActive()
+            logSwallowed(LOG_TAG, "could not discard a refused token", e)
         }
+    }
+
+    override fun resolveAuthorizationResult(data: Intent?): AuthorizeOutcome = try {
+        toOutcome(authorizationClient.getAuthorizationResultFromIntent(data))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        failed(e)
     }
 
     private fun toOutcome(result: AuthorizationResult): AuthorizeOutcome {
@@ -70,6 +86,9 @@ class GoogleAuthManager(context: Context) : AuthManager {
         }
     }
 
+    private fun failed(e: Exception) =
+        AuthorizeOutcome.Failed(describe(e), isTemporary = !isDefinitiveAuthFailure((e as? ApiException)?.statusCode))
+
     // Never surfaces e.message: ApiException's messages are things like
     // "16: [16] Cancelled by user." — accurate for a developer, not for this audience.
     private fun describe(e: Exception): String {
@@ -77,11 +96,27 @@ class GoogleAuthManager(context: Context) : AuthManager {
             return "You closed the Google sign-in screen before finishing. " +
                 "Tap Continue with Google whenever you're ready to try again."
         }
-        return "Please try again, or use the demo inbox below."
+        return "Google could not be reached just now. Please try again."
     }
 
     private companion object {
+        const val LOG_TAG = "GoogleAuthManager"
+        const val DISCARD_TIMEOUT_MILLIS = 5_000L
+
         /** The account type Google accounts are registered under on Android. */
         const val GOOGLE_ACCOUNT_TYPE = "com.google"
     }
+}
+
+/**
+ * True only for the statuses that say this account or app registration will not work by waiting.
+ * Everything else, including failures without a status, counts as temporary: wrongly forgetting the
+ * account costs the reader a full sign-in, while wrongly keeping it costs one more "Try again".
+ */
+internal fun isDefinitiveAuthFailure(statusCode: Int?): Boolean = when (statusCode) {
+    CommonStatusCodes.SIGN_IN_REQUIRED,
+    CommonStatusCodes.INVALID_ACCOUNT,
+    CommonStatusCodes.DEVELOPER_ERROR,
+    -> true
+    else -> false
 }

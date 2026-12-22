@@ -41,8 +41,8 @@ project has been created yet — see docs/SETUP.md §4 for exactly what that lea
   have ever been seen, for first-contact flagging.
 - `session/` — `SessionViewModel` owns whether the user is signed in, in the demo, or signed
   out, and drives which repository the rest of the app is given. `session/SessionRepository`
-  remembers *that* the user signed in before (never a token), enabling a silent re-authorize on
-  cold start.
+  remembers *which* verified account signed in before (never a token), so startup can check it
+  silently. If it cannot be checked, for example offline, the account is kept but no mail is shown.
 - `ai/` — `AiProvider` is the provider-agnostic interface for scam checking and summarization.
   `AnthropicAiProvider` calls Claude Haiku 4.5 with the user's own API key; `DemoAiProvider` is
   an offline fallback used only for summarization, never for the scam check (see

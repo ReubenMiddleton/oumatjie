@@ -9,7 +9,9 @@ import com.granify.app.auth.AuthManager
 import com.granify.app.auth.GoogleAuthManager
 import com.granify.app.data.MailRepository
 import com.granify.app.data.MockMailRepository
+import com.granify.app.data.attachments.AttachmentCache
 import com.granify.app.data.attachments.AttachmentDownloader
+import com.granify.app.data.attachments.AttachmentStore
 import com.granify.app.data.attachments.GmailAttachmentDownloader
 import com.granify.app.data.attachments.MockAttachmentDownloader
 import com.granify.app.data.gmail.GmailApiService
@@ -18,6 +20,7 @@ import com.granify.app.data.gmail.NetworkModule
 import com.granify.app.data.senders.DataStoreKnownSendersRepository
 import com.granify.app.data.senders.KnownSendersRepository
 import com.granify.app.data.settings.SettingsRepository
+import com.granify.app.pdf.DocumentViewerGate
 import com.granify.app.session.DataStoreSessionRepository
 import com.granify.app.session.SessionRepository
 
@@ -38,14 +41,26 @@ class AppContainer(context: Context) {
     }
     val mockMailRepository: MailRepository by lazy { MockMailRepository() }
 
-    val gmailAttachmentDownloader: AttachmentDownloader by lazy {
-        GmailAttachmentDownloader(appContext, gmailApiService, authManager)
+    private val attachmentStore: AttachmentStore by lazy {
+        AttachmentStore(AttachmentCache.directory(appContext)) { AttachmentCache.uriFor(appContext, it).toString() }
     }
-    val mockAttachmentDownloader: AttachmentDownloader by lazy { MockAttachmentDownloader(appContext) }
+    val gmailAttachmentDownloader: AttachmentDownloader by lazy {
+        GmailAttachmentDownloader(gmailApiService, gmailMailRepository, attachmentStore)
+    }
+    val mockAttachmentDownloader: AttachmentDownloader by lazy { MockAttachmentDownloader(appContext, attachmentStore) }
+    val documentViewerGate = DocumentViewerGate()
+
+    /** Closes any open document and deletes every downloaded copy when a mail session ends. */
+    fun onMailSessionEnded() {
+        documentViewerGate.closeOpenDocuments()
+        AttachmentCache.clear(appContext)
+    }
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }
     val sessionRepository: SessionRepository by lazy { DataStoreSessionRepository(appContext) }
-    val knownSendersRepository: KnownSendersRepository by lazy { DataStoreKnownSendersRepository(appContext) }
+
+    /** Each account has its own known senders; null is the demo. */
+    fun knownSendersFor(account: String?): KnownSendersRepository = DataStoreKnownSendersRepository(appContext, account)
 
     // --- AI provider (docs/AI_ASSISTANT.md) ---
 

@@ -27,11 +27,8 @@ import com.granify.app.ui.components.OumatjieInfoCard
 import com.granify.app.ui.components.OumatjieSecondaryButton
 
 @Composable
-fun SignInScreen(
-    uiState: SignInUiState,
-    onContinueWithGoogle: () -> Unit,
-    onTryDemo: () -> Unit,
-) {    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+fun SignInScreen(uiState: SignInUiState, onContinueWithGoogle: () -> Unit, onTryDemo: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -129,6 +126,41 @@ fun CheckingYourMailScreen() {
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics { heading() },
             )
+        }
+    }
+}
+
+/**
+ * The remembered account could not be checked, usually because there is no internet connection
+ * ([SessionState.Unavailable]). The reader stays signed in as far as Oumatjie is concerned, but no
+ * mail is shown until Google has confirmed the account.
+ */
+@Composable
+fun MailUnavailableScreen(onTryAgain: () -> Unit, onSignInAgain: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(28.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = "We could not reach your mail",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "This is usually the internet connection. Check that your phone is connected, then try again. " +
+                    "Oumatjie still remembers your account.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Spacer(Modifier.height(24.dp))
+            OumatjieHeroButton(label = "Try again", onClick = onTryAgain)
+            Spacer(Modifier.height(16.dp))
+            OumatjieSecondaryButton(label = "Sign in again", onClick = onSignInAgain)
         }
     }
 }

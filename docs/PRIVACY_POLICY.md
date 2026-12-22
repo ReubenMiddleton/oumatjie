@@ -67,11 +67,11 @@ Everything Oumatjie stores lives on your device, not on a server:
   received mail from this address before" note the first time a new sender appears. This list
   never leaves your device.
 - Documents you open from an email are downloaded to a temporary cache on your device so they can
-  be viewed, and are deleted automatically the next time you open the app and when you close the
-  document viewer.
-- A remembered "you've signed in before" flag, so re-opening the app can silently reconnect to
-  your Google account without asking you to sign in again — this flag is not your Google
-  credential or an access token, just a note that one was previously granted.
+  be viewed, and are deleted automatically when you close the document viewer, when you sign out, and the
+  next time you open the app.
+- The address of the Google account you signed in with, so re-opening the app can reconnect to that
+  same account without asking you to sign in again. This is not your Google password or an access
+  token, and it is deleted when you sign out.
 
 Oumatjie itself never sends any of this to a server, because Oumatjie doesn't have one.
 

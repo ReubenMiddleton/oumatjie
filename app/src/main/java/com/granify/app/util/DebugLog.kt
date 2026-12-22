@@ -45,11 +45,7 @@ internal fun logSwallowed(tag: String, what: String, cause: Throwable) {
  * Kept free of Android and BuildConfig dependencies so unit tests can assert exactly what
  * would be logged.
  */
-internal fun swallowedFailureLogLine(
-    what: String,
-    failure: Throwable,
-    coroutineStillActive: Boolean,
-): String? {
+internal fun swallowedFailureLogLine(what: String, failure: Throwable, coroutineStillActive: Boolean): String? {
     if (!coroutineStillActive) return null
     val httpStatus = (failure as? HttpException)?.code()
     return buildString {
@@ -71,12 +67,7 @@ internal fun swallowedFailureLogLine(
  * local paths or response excerpts. Logs exactly what [swallowedFailureLogLine] returns:
  * a classification, never the exception itself.
  */
-internal fun logSwallowedClassified(
-    tag: String,
-    what: String,
-    failure: Throwable,
-    coroutineStillActive: Boolean,
-) {
+internal fun logSwallowedClassified(tag: String, what: String, failure: Throwable, coroutineStillActive: Boolean) {
     if (!BuildConfig.DEBUG) return
     swallowedFailureLogLine(what, failure, coroutineStillActive)?.let { Log.w(tag, it) }
 }

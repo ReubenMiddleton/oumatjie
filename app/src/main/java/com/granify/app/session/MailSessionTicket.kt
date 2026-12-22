@@ -9,8 +9,7 @@ import kotlinx.coroutines.CancellationException
  * it must never surface as an error, a snackbar or a reconnect prompt on a screen that is
  * being torn down anyway.
  */
-class MailSessionInvalidatedException :
-    CancellationException("The Gmail session this request belonged to has ended.")
+class MailSessionInvalidatedException : CancellationException("The Gmail session this request belonged to has ended.")
 
 /**
  * A verifiable ticket for one signed-in Gmail session: which verified account its mail
@@ -52,10 +51,9 @@ class MailSessionTicket(
      */
     fun isCurrent(): Boolean = isSessionEpochCurrent(sessionEpoch)
 
-    override fun equals(other: Any?): Boolean =
-        other is MailSessionTicket &&
-            other.accountEmail == accountEmail &&
-            other.sessionEpoch == sessionEpoch
+    override fun equals(other: Any?): Boolean = other is MailSessionTicket &&
+        other.accountEmail == accountEmail &&
+        other.sessionEpoch == sessionEpoch
 
     override fun hashCode(): Int = 31 * accountEmail.hashCode() + sessionEpoch
 

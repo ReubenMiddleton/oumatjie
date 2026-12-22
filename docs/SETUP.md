@@ -115,8 +115,6 @@ Deliberately not built yet, because no feature needs them:
 - Archive (README and the product principles only call for mark-read and Trash)
 - Reply/compose (needs a send scope, which docs/PRODUCT_PRINCIPLES.md says to add only once
   reply functionality exists)
-- Session persistence across app restarts (today, closing the app returns to sign-in; each
-  session re-authorizes, which is silent once scopes are already granted)
 - Inbox pagination past the first page (`GmailMailRepository` requests the most recent 25
   messages)
 

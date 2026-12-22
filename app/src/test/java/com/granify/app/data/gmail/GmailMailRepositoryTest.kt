@@ -5,17 +5,20 @@ import com.granify.app.auth.AuthManager
 import com.granify.app.auth.AuthorizeOutcome
 import com.granify.app.data.MailAuthException
 import com.granify.app.data.MailAuthReason
+import com.granify.app.fakePendingIntent
 import com.granify.app.session.MailSessionInvalidatedException
 import com.granify.app.session.MailSessionTicket
+import com.granify.app.session.httpFailure
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.HttpException
 
 class GmailMailRepositoryTest {
     private val sampleMessage = GmailMessage(
@@ -143,7 +146,7 @@ class GmailMailRepositoryTest {
         assertEquals(MailAuthReason.AUTH_FAILED, (failure as MailAuthException).authReason)
     }
 
-    // --- Request isolation at the Gmail dispatch boundary (Codex HIGH 3) ---
+    // --- Request isolation at the Gmail dispatch boundary ---
 
     @Test
     fun loadInbox_whenSessionInvalidatedBeforeAuthorization_neverAuthorizesOrDispatches() = runTest {
@@ -169,7 +172,7 @@ class GmailMailRepositoryTest {
         // Authorization completes, then the session ends before anything is dispatched.
         authManager.authorizeGate = CompletableDeferred()
         val outcome = async { runCatching { repository.loadInbox(session = ticket()) } }
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(1, authManager.authorizeCallCount)
         assertEquals(0, api.listMessagesCalls)
         sessionEpochFlow.value = 1
@@ -189,7 +192,7 @@ class GmailMailRepositoryTest {
         // An invalidated Done reading must not dispatch a write that was never sent.
         authManager.authorizeGate = CompletableDeferred()
         val outcome = async { runCatching { repository.markDone("msg-1", session = ticket()) } }
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(0, api.modifyRequests.size)
         sessionEpochFlow.value = 1
         authManager.authorizeGate?.complete(Unit)
@@ -216,22 +219,83 @@ class GmailMailRepositoryTest {
         assertEquals(0, api.listMessagesCalls)
     }
 
-    // Note: there is no test here for the ResolutionRequired branch of authHeader() tagging its
-    // MailAuthException with RESOLUTION_REQUIRED — AuthorizeOutcome.ResolutionRequired carries a
-    // real android.app.PendingIntent, which cannot be safely constructed in a plain JVM unit
-    // test (the same documented constraint as SessionViewModelTest's silent-reauth note). The
-    // branch is implemented and mirrors the AUTH_FAILED branch above; the MailViewModel layer,
-    // which acts on the reason, is fully covered in MailViewModelTest via a directly
-    // constructed MailAuthException, and the end-to-end path is a real-emulator acceptance
-    // step.
+    @Test
+    fun loadInbox_whenGoogleNeedsTheReader_saysSo() = runTest {
+        val authManager = FakeAuthManager(AuthorizeOutcome.ResolutionRequired(fakePendingIntent()))
+        val repository = GmailMailRepository(FakeGmailApiService(mutableMapOf()), authManager)
+
+        val failure = runCatching { repository.loadInbox(session = ticket()) }.exceptionOrNull()
+
+        assertEquals(MailAuthReason.RESOLUTION_REQUIRED, (failure as MailAuthException).authReason)
+    }
+
+    @Test
+    fun loadInbox_whenSessionEndsWhileListing_fetchesNoMessages() = runTest {
+        val api = FakeGmailApiService(messages = mutableMapOf("msg-1" to sampleMessage))
+        val repository = GmailMailRepository(api, FakeAuthManager(AuthorizeOutcome.Granted("test-token")))
+        api.onList = { sessionEpochFlow.value = 1 }
+
+        val failure = runCatching { repository.loadInbox(session = ticket()) }.exceptionOrNull()
+
+        assertTrue(failure is MailSessionInvalidatedException)
+        assertEquals(0, api.getMessageCalls)
+    }
+
+    @Test
+    fun refusedToken_isDiscarded_andTheRequestIsNotRepeated() = runTest {
+        val api = FakeGmailApiService(messages = mutableMapOf("msg-1" to sampleMessage))
+        val authManager = FakeAuthManager(AuthorizeOutcome.Granted("test-token"))
+        val repository = GmailMailRepository(api, authManager)
+        api.onList = { throw httpFailure(401) }
+
+        val failure = runCatching { repository.loadInbox(session = ticket()) }.exceptionOrNull()
+
+        assertTrue(failure is HttpException)
+        assertEquals(listOf("test-token"), authManager.discardedTokens)
+        assertEquals(1, api.listMessagesCalls)
+    }
+
+    @Test
+    fun otherFailures_keepTheToken() = runTest {
+        val api = FakeGmailApiService(messages = mutableMapOf("msg-1" to sampleMessage))
+        val authManager = FakeAuthManager(AuthorizeOutcome.Granted("test-token"))
+        api.onList = { throw httpFailure(503) }
+
+        runCatching { GmailMailRepository(api, authManager).loadInbox(session = ticket()) }
+
+        assertTrue(authManager.discardedTokens.isEmpty())
+    }
+
+    @Test
+    fun googleNeverAnswering_isAnOrdinaryFailureNotAnEndlessWait() = runTest {
+        val authManager = FakeAuthManager(AuthorizeOutcome.Granted("test-token"))
+        authManager.authorizeGate = CompletableDeferred()
+        val repository = GmailMailRepository(FakeGmailApiService(mutableMapOf()), authManager)
+
+        val failure = runCatching { repository.loadInbox(session = ticket()) }.exceptionOrNull()
+
+        assertEquals(MailAuthReason.AUTH_FAILED, (failure as MailAuthException).authReason)
+    }
+
+    @Test
+    fun loadInbox_saysWhenThereIsMoreThanOnePage() = runTest {
+        val api = FakeGmailApiService(messages = mutableMapOf("msg-1" to sampleMessage), nextPageToken = "next")
+        val repository = GmailMailRepository(api, FakeAuthManager(AuthorizeOutcome.Granted("test-token")))
+
+        assertTrue(repository.loadInbox(session = ticket()).hasMore)
+    }
 
     private class FakeGmailApiService(
         private val messages: MutableMap<String, GmailMessage>,
         private val listedIds: List<String> = messages.keys.toList(),
         private val failingIds: Set<String> = emptySet(),
+        private val nextPageToken: String? = null,
     ) : GmailApiService {
         val modifyRequests = mutableListOf<Pair<String, GmailModifyRequest>>()
         val trashedIds = mutableListOf<String>()
+        var getMessageCalls = 0
+            private set
+        var onList: () -> Unit = {}
         var listMessagesCalls = 0
             private set
 
@@ -239,10 +303,13 @@ class GmailMailRepositoryTest {
 
         override suspend fun listMessages(token: String, labelIds: String, maxResults: Int): GmailMessageListResponse {
             listMessagesCalls++
-            return GmailMessageListResponse(messages = listedIds.map { GmailMessageRef(it) })
+            onList()
+            val refs = listedIds.map { GmailMessageRef(it) }
+            return GmailMessageListResponse(messages = refs, nextPageToken = nextPageToken)
         }
 
         override suspend fun getMessage(token: String, id: String, format: String): GmailMessage {
+            getMessageCalls++
             if (id in failingIds) error("Simulated fetch failure for $id")
             return messages.getValue(id)
         }
@@ -274,6 +341,12 @@ class GmailMailRepositoryTest {
             authorizedAccounts += accountEmail
             authorizeGate?.await()
             return outcome
+        }
+
+        val discardedTokens = mutableListOf<String>()
+
+        override suspend fun discardToken(accessToken: String) {
+            discardedTokens += accessToken
         }
 
         override fun resolveAuthorizationResult(data: Intent?): AuthorizeOutcome = outcome

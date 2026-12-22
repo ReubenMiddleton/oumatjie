@@ -23,11 +23,12 @@ object AttachmentCache {
     // scale, and it never puts the raw attachment id in the filename.
     private const val FINGERPRINT_HEX_CHARS = 32
 
-    fun directory(context: Context): File =
-        File(context.cacheDir, DIR_NAME).apply { mkdirs() }
+    fun directory(context: Context): File = File(context.cacheDir, DIR_NAME).apply { mkdirs() }
 
-    fun uriFor(context: Context, file: File): Uri =
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    fun uriFor(context: Context, file: File): Uri {
+        val authority = "${context.packageName}.fileprovider"
+        return FileProvider.getUriForFile(context, authority, file)
+    }
 
     /**
      * Builds a safe cache filename for an attachment.
@@ -67,7 +68,6 @@ object AttachmentCache {
 
     /** Truncates to at most [maxBytes] UTF-8 bytes without splitting a surrogate pair. */
     private fun utf8Truncate(value: String, maxBytes: Int): String {
-        if (value.isEmpty()) return value
         if (value.encodeToByteArray().size <= maxBytes) return value
         val kept = StringBuilder()
         var used = 0
@@ -84,14 +84,18 @@ object AttachmentCache {
         return kept.toString()
     }
 
-    private fun sha256Hex(value: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(value.encodeToByteArray())
-            .joinToString("") { "%02x".format(it) }
+    private fun sha256Hex(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.encodeToByteArray())
+        .joinToString("") { "%02x".format(it) }
 
-    /** Deletes every cached attachment. Called on app startup so a crash or force-stop never
-     * leaves a downloaded document sitting on disk. */
+    /** Deletes one document given the uri the viewer was opened with. */
+    fun delete(context: Context, uri: Uri) {
+        context.contentResolver.delete(uri, null, null)
+    }
+
+    /** Deletes every cached attachment. Called on app startup, so a crash or force-stop never
+     * leaves a downloaded document on disk, and whenever a mail session ends. */
     fun clear(context: Context) {
-        directory(context).listFiles()?.forEach { it.delete() }
+        directory(context).listFiles()?.forEach { it.deleteRecursively() }
     }
 }

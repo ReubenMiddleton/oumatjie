@@ -5,6 +5,19 @@ is strategic: a retrospective on the project so far, the design for where it's h
 (the AI assistant, in particular), and the research behind both. Read HANDOFF.md first if
 you're picking this project up cold — it points here for the parts that matter most.
 
+## Family release blockers (2026-12-22)
+
+- **One unreadable message stops new mail from appearing.** Checking for new mail replaces the
+  inbox only when every listed message could be read. A message that always fails therefore keeps
+  every later check incomplete until the app restarts. The fix must let new mail in while still
+  saying that something is missing, and must never show a failed check as an empty inbox. It changes
+  the 2026-10-05 refresh decision in DECISIONS.md, so record the new one there.
+- **No full run against real Gmail**, and no emulator pass over rotation, app closure during
+  sign-in, or offline start.
+- **No release signing key.**
+- **Google access may expire weekly** while the Google Cloud project is in Testing. Its status has
+  not been checked.
+
 ## Implementation status (2026-08-25 update)
 
 The 2026-08-17 sessions below produced this document as a *design plan* — at that point nothing
@@ -41,7 +54,8 @@ they always described finished work.
   features 1–4" and "Tier 1 (no-AI) mail categorization implemented" entries for why, and
   AI_ASSISTANT.md's own status header for feature-by-feature detail.
 - **Session persistence** — done (see the retrospective entry immediately below, and
-  DECISIONS.md).
+  DECISIONS.md). Sign-in ownership, reconnection and offline start were completed on 2026-12-22,
+  verified by unit tests and builds only; the emulator pass and the first full real Gmail test are next.
 - **Rebrand to Oumatjie** — done (second 2026-08-24 session). See DECISIONS.md's rename entry.
 - **Design system documentation** — done (second 2026-08-24 session): `docs/DESIGN_SYSTEM.md`.
 - **Splash screen** — done (second 2026-08-24 session). See DECISIONS.md.

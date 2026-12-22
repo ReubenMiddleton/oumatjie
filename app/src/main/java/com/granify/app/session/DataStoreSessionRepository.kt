@@ -11,8 +11,10 @@ private val Context.sessionDataStore by preferencesDataStore(name = "oumatjie_se
 
 /** DataStore-backed [SessionRepository] — see that interface for why this is split out. */
 class DataStoreSessionRepository(private val context: Context) : SessionRepository {
-    override suspend fun hasSignedInBefore(): Boolean =
-        context.sessionDataStore.data.first()[HAS_SIGNED_IN_KEY] ?: false
+    override suspend fun hasSignedInBefore(): Boolean {
+        val prefs = context.sessionDataStore.data.first()
+        return prefs[HAS_SIGNED_IN_KEY] ?: false
+    }
 
     override suspend fun rememberedAccountEmail(): String? =
         context.sessionDataStore.data.first()[ACCOUNT_EMAIL_KEY]?.takeIf { it.isNotBlank() }

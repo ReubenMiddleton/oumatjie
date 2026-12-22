@@ -1,0 +1,211 @@
+package com.granify.app.ui.mail
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.granify.app.ai.AiProvider
+import com.granify.app.data.MailRepository
+import com.granify.app.data.attachments.AttachmentCache
+import com.granify.app.data.attachments.AttachmentDownloader
+import com.granify.app.data.senders.KnownSendersRepository
+import com.granify.app.data.settings.SettingsRepository
+import com.granify.app.pdf.DocumentViewerGate
+import com.granify.app.pdf.PdfViewerActivity
+import com.granify.app.session.MailSessionTicket
+import com.granify.app.session.ReconnectUiState
+import com.granify.app.session.SessionViewModel
+import com.granify.app.ui.components.ErrorScreen
+import com.granify.app.ui.components.InfoCardTone
+import com.granify.app.ui.components.LoadingScreen
+import com.granify.app.ui.components.OumatjieHeroButton
+import com.granify.app.ui.components.OumatjieInfoCard
+
+@Composable
+fun MailRoute(
+    /** The ORIGINAL session ticket, passed end to end — never reconstructed. */
+    session: MailSessionTicket?,
+    sessionViewModel: SessionViewModel,
+    repository: MailRepository,
+    attachmentDownloader: AttachmentDownloader,
+    knownSendersRepository: KnownSendersRepository,
+    settingsRepository: SettingsRepository,
+    documentViewerGate: DocumentViewerGate,
+    demoAiProvider: AiProvider,
+    realAiProviderFor: (apiKey: String) -> AiProvider,
+    onOpenSettings: () -> Unit,
+) {
+    val viewModel: MailViewModel = viewModel(
+        factory = MailViewModel.factory(
+            repository,
+            attachmentDownloader,
+            knownSendersRepository,
+            session,
+        ),
+    )
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snapshot by sessionViewModel.snapshot.collectAsStateWithLifecycle()
+    val reconnectState = snapshot.reconnect
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val aiFeaturesEnabled by settingsRepository.aiFeaturesEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val anthropicApiKey by settingsRepository.anthropicApiKey.collectAsStateWithLifecycle(initialValue = null)
+    val realProvider = anthropicApiKey?.let { key -> realAiProviderFor(key) }
+
+    MailRouteEffects(session, sessionViewModel, viewModel, documentViewerGate, snackbarHostState)
+    // Scam checking is triggered by opening a message, not by a separate button — but only
+    // when a real provider is configured (never the demo heuristic; see ai/DemoAiProvider.kt)
+    // and only when the user has explicitly turned AI features on (docs/AI_ASSISTANT.md,
+    // "Trigger model").
+    LaunchedEffect(state.selectedMessage?.summary?.id, aiFeaturesEnabled, anthropicApiKey) {
+        val provider = realProvider
+        if (aiFeaturesEnabled && provider != null && state.selectedMessage != null) {
+            viewModel.checkForScamSignals(provider)
+        }
+    }
+
+    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (reconnectState.isNeeded) {
+                    ReconnectCard(reconnectState, onConnectAgain = sessionViewModel::connectAgain)
+                }
+                when {
+                    state.isLoading -> LoadingScreen()
+                    state.selectedMessage != null -> MessageScreen(
+                        message = state.selectedMessage!!,
+                        errorMessage = state.errorMessage,
+                        downloadingAttachmentId = state.downloadingAttachmentId,
+                        isFirstContact = state.selectedMessage!!.summary.id in state.firstContactMessageIds,
+                        scamCheck = state.scamCheck,
+                        aiFeaturesEnabled = aiFeaturesEnabled,
+                        hasRealAiProvider = realProvider != null,
+                        summary = state.summary,
+                        onBack = viewModel::closeMessage,
+                        onDone = viewModel::finishMessage,
+                        onMoveToTrash = viewModel::moveSelectedMessageToTrash,
+                        onOpenAttachment = viewModel::openAttachment,
+                        startExternalActivity = { intent -> context.startActivity(intent) },
+                        onSummarize = {
+                            viewModel.summarizeSelectedMessage(
+                                provider = realProvider ?: demoAiProvider,
+                                isDemo = realProvider == null,
+                            )
+                        },
+                    )
+                    state.errorMessage != null -> ErrorScreen(
+                        message = state.errorMessage.orEmpty(),
+                        onTryAgain = viewModel::loadInbox,
+                    )
+                    else -> InboxScreen(
+                        messages = state.inbox,
+                        isWholeInbox = state.isWholeInbox,
+                        firstContactMessageIds = state.firstContactMessageIds,
+                        categoryByMessageId = state.categoryByMessageId,
+                        isRefreshing = state.isRefreshing,
+                        refreshErrorMessage = state.refreshErrorMessage,
+                        onRefresh = viewModel::refreshInbox,
+                        onOpen = viewModel::openMessage,
+                        onOpenSettings = onOpenSettings,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Connects this screen's one-off events to the session, the PDF viewer and the snackbar. */
+@Composable
+private fun MailRouteEffects(
+    session: MailSessionTicket?,
+    sessionViewModel: SessionViewModel,
+    viewModel: MailViewModel,
+    documentViewerGate: DocumentViewerGate,
+    snackbarHostState: SnackbarHostState,
+) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel) {
+        // The moment the current ticket is no longer this screen's own ticket, stop all its work.
+        sessionViewModel.snapshot.collect { if (it.ticket !== session) viewModel.onSessionInvalidated() }
+    }
+    LaunchedEffect(viewModel) {
+        // Not after a rotation or a visit to Settings: those keep the open message and the list.
+        if (viewModel.state.value.needsFirstLoad) viewModel.loadInbox()
+    }
+    LaunchedEffect(viewModel, lifecycle) {
+        // Only while Oumatjie is on screen: a document must not open over another app, and Android
+        // would silently block it on newer phones. The event waits for the reader to come back.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.openDocumentEvents.collect { event ->
+                val uri = Uri.parse(event.uriString)
+                if (event.isStillWanted(viewModel.state.value)) {
+                    context.startActivity(PdfViewerActivity.createIntent(context, uri, documentViewerGate.key.value))
+                } else {
+                    AttachmentCache.delete(context, uri)
+                }
+            }
+        }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarMessages.collect { message -> snackbarHostState.showSnackbar(message) }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.reconnectEvents.collect { sessionViewModel.onReauthNeeded(session) }
+    }
+}
+
+/**
+ * The in-place "Connect again" card (docs/DECISIONS.md, "Google needs to reconnect"), shown
+ * wherever the reader is. Google's screen opens only from its button.
+ */
+@Composable
+private fun ReconnectCard(state: ReconnectUiState, onConnectAgain: () -> Unit) {
+    OumatjieInfoCard(
+        tone = InfoCardTone.Highlight,
+        contentSpacing = 12.dp,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+    ) {
+        Text(
+            text = state.message ?: "Google needs to reconnect so you can continue reading your emails.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        if (state.isConnecting) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator()
+                Text("Connecting to Google…", style = MaterialTheme.typography.titleLarge)
+            }
+        } else {
+            OumatjieHeroButton(label = "Connect again", onClick = onConnectAgain)
+        }
+    }
+}

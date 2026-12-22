@@ -49,7 +49,25 @@ web view — a real, from-scratch native app.
    access this project hasn't had until now. Has a domain warning worth reading before installing
    anything (`graphify.net` ≠ the real project).
 
-## Current state, as of 2026-08-25 (five sessions total — see below)
+## Current state, as of 2026-12-22
+
+The sign-in and session-reconnection work is finished on the local branch `recovery/auth-session`
+and is not pushed. `main` is still at `a9c5a07`, where the static checks fail; this branch fixes
+them. 204 unit tests, both static checks, and the debug and release builds pass.
+
+Start with two entries in [`docs/DECISIONS.md`](docs/DECISIONS.md): the 2026-12-22 verification
+summary, which says what is **not** proven yet, and "Sign-in ownership, unverified accounts and
+mail that did not load".
+
+**Release blocker**: one message that can never be read stops new mail from appearing until the app
+restarts. Resolve it before the family release (`docs/ROADMAP.md`).
+
+Next: a demo-only pass on `emulator-5558`, which the owner approved for once this work is applied
+and verified locally. Pushing, and any test that uses Google sign-in or real Gmail, still need the
+owner's go-ahead. AI features stay
+off and the OkHttp upgrade stays deferred until Gmail works for real.
+
+## Earlier state, as of 2026-08-25 (five sessions total)
 
 **The code has now actually been compiled and tested — for the first time in this project's
 history.** This is the single most important change since the repo went live, and it retires the

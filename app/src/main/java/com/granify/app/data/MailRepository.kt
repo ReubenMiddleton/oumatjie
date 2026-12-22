@@ -7,9 +7,10 @@ import com.granify.app.session.MailSessionTicket
  *
  * [isComplete] is false when the source listed messages it could not turn into summaries.
  * An empty [messages] list with [isComplete] true is a genuinely empty inbox. Callers that
- * already have a usable inbox must not replace it with an incomplete page.
+ * already have a usable inbox must not replace it with an incomplete page. [hasMore] is true when
+ * the inbox continues past this page.
  */
-data class InboxLoad(val messages: List<MailSummary>, val isComplete: Boolean)
+data class InboxLoad(val messages: List<MailSummary>, val isComplete: Boolean, val hasMore: Boolean = false)
 
 /**
  * Every operation carries the [MailSessionTicket] it belongs to, so the real Gmail

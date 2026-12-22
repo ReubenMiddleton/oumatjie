@@ -23,7 +23,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,8 +36,7 @@ import org.junit.Test
  *
  * These drive the classification directly with a MailAuthException whose authReason is
  * RESOLUTION_REQUIRED — exactly what GmailMailRepository throws when Google's outcome carries
- * a resolution. (The outcome→exception mapping itself has the android.app.PendingIntent
- * JVM-test gap documented in GmailMailRepositoryTest and SessionViewModelTest.)
+ * a resolution (covered in GmailMailRepositoryTest).
  */
 class MailViewModelReconnectTest {
     @get:Rule
@@ -306,6 +304,118 @@ class MailViewModelReconnectTest {
         assertNull(viewModel.state.value.selectedMessage)
     }
 
+    @Test
+    fun onSessionInvalidated_forgetsTheEndedSessionsMail() = runTest {
+        val repository = FakeMailRepository()
+        val (ticketFlow, ticket) = ticketFlow()
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository(), ticket)
+        viewModel.loadInbox()
+        viewModel.openMessage(repository.message.summary.id)
+
+        ticketFlow.value = null
+        viewModel.onSessionInvalidated()
+
+        assertEquals(MailUiState(), viewModel.state.value)
+    }
+
+    @Test
+    fun documentEvent_opensOnlyForTheCurrentSessionAndTheMessageStillOnScreen() = runTest {
+        val repository = FakeMailRepository()
+        val (ticketFlow, ticket) = ticketFlow()
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository(), ticket)
+        viewModel.loadInbox()
+        viewModel.openMessage(repository.message.summary.id)
+        viewModel.openAttachment(repository.attachment)
+        val event = viewModel.openDocumentEvents.first()
+
+        assertTrue(event.isStillWanted(viewModel.state.value))
+        viewModel.closeMessage()
+        assertFalse(event.isStillWanted(viewModel.state.value))
+        viewModel.openMessage(repository.message.summary.id)
+        assertTrue(event.isStillWanted(viewModel.state.value))
+        ticketFlow.value = null
+        assertFalse(event.isStillWanted(viewModel.state.value))
+    }
+
+    @Test
+    fun openAttachment_secondTapReplacesTheFirst_soLeavingCancelsEverything() = runTest {
+        val repository = FakeMailRepository()
+        val downloader = FakeAttachmentDownloader()
+        val viewModel = MailViewModel(repository, downloader, FakeKnownSendersRepository())
+        viewModel.loadInbox()
+        viewModel.openMessage(repository.message.summary.id)
+        downloader.gate = CompletableDeferred()
+
+        viewModel.openAttachment(repository.attachment)
+        viewModel.openAttachment(repository.attachment.copy(id = "attachment-2"))
+        viewModel.closeMessage()
+        downloader.gate?.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(2, downloader.startedCalls)
+        assertEquals(0, downloader.finishedCalls)
+        assertNull(withTimeoutOrNull(50) { viewModel.openDocumentEvents.first() })
+    }
+
+    @Test
+    fun finishMessage_failingDuringADownload_doesNotLeaveItLookingBusy() = runTest {
+        val repository = FakeMailRepository(markDoneException = IllegalStateException("no connection"))
+        val downloader = FakeAttachmentDownloader()
+        val viewModel = MailViewModel(repository, downloader, FakeKnownSendersRepository())
+        viewModel.loadInbox()
+        viewModel.openMessage(repository.message.summary.id)
+        downloader.gate = CompletableDeferred()
+        viewModel.openAttachment(repository.attachment)
+
+        viewModel.finishMessage()
+
+        assertNotNull(viewModel.state.value.selectedMessage)
+        assertNull(viewModel.state.value.downloadingAttachmentId)
+    }
+
+    // --- An inbox that failed to load is never called empty ---
+
+    @Test
+    fun loadInbox_whenNoListedMessageCouldBeRead_isAnErrorNotAnEmptyInbox() = runTest {
+        val repository = FakeMailRepository().apply { inboxLoad = InboxLoad(emptyList(), isComplete = false) }
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+
+        viewModel.loadInbox()
+
+        assertEquals("We could not load your mail.", viewModel.state.value.errorMessage)
+        assertFalse(viewModel.state.value.hasLoadedInbox)
+        assertFalse(viewModel.state.value.isLoading)
+    }
+
+    @Test
+    fun firstLoadInterruptedByReconnect_isNotLoadedAndCheckForNewMailLoadsIt() = runTest {
+        val repository = FakeMailRepository(loadInboxException = reconnectNeeded())
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+        assertFalse(viewModel.state.value.hasLoadedInbox)
+
+        repository.loadInboxException = null
+        viewModel.refreshInbox()
+
+        assertTrue(viewModel.state.value.hasLoadedInbox)
+        assertEquals(1, viewModel.state.value.inbox.size)
+    }
+
+    @Test
+    fun needsFirstLoad_onlyBeforeAnythingHappened() = runTest {
+        val repository = FakeMailRepository()
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        assertTrue(viewModel.state.value.needsFirstLoad)
+
+        // After this, a rotation finds an open message and a list, and must keep both.
+        viewModel.loadInbox()
+        viewModel.openMessage(repository.message.summary.id)
+        assertFalse(viewModel.state.value.needsFirstLoad)
+
+        assertFalse(MailUiState(isLoading = true).needsFirstLoad)
+        assertFalse(MailUiState(errorMessage = "failed").needsFirstLoad)
+    }
+
     /** The auth-shaped failure the repository layer reports when Google needs the user. */
     private fun reconnectNeeded(): MailAuthException = MailAuthException(
         "Please sign in again to continue.",
@@ -323,6 +433,33 @@ class MailViewModelReconnectTest {
             viewModel.reconnectEvents.collect { reconnects += it }
         }
         return reconnects
+    }
+
+    @Test
+    fun refreshNeedingReconnect_ofAnEmptyInbox_stopsCallingItEmpty() = runTest {
+        val repository = FakeMailRepository().apply { inboxLoad = InboxLoad(emptyList(), isComplete = true) }
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+        assertTrue(viewModel.state.value.isWholeInbox)
+
+        repository.loadInboxException = reconnectNeeded()
+        viewModel.refreshInbox()
+
+        assertFalse(viewModel.state.value.isWholeInbox)
+    }
+
+    @Test
+    fun reloadNeedingReconnect_ofAnEmptyInbox_stopsCallingItEmpty() = runTest {
+        val repository = FakeMailRepository().apply { inboxLoad = InboxLoad(emptyList(), isComplete = true) }
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+        assertTrue(viewModel.state.value.isWholeInbox)
+
+        repository.loadInboxException = reconnectNeeded()
+        viewModel.loadInbox()
+
+        assertFalse(viewModel.state.value.isWholeInbox)
+        assertNull(viewModel.state.value.errorMessage)
     }
 
     /** A trimmed twin of MailViewModelTest's fake, with injectable per-call exceptions. */
@@ -352,6 +489,7 @@ class MailViewModelReconnectTest {
             bodyParagraphs = listOf("Body"),
             attachments = listOf(attachment),
         )
+        var inboxLoad = InboxLoad(messages = listOf(message.summary), isComplete = true)
         var markDoneCalls = 0
             private set
         var moveToTrashCalls = 0
@@ -367,7 +505,7 @@ class MailViewModelReconnectTest {
             loadInboxCalls++
             loadInboxGate?.await()
             loadInboxException?.let { throw it }
-            return InboxLoad(messages = listOf(message.summary), isComplete = true)
+            return inboxLoad
         }
 
         override suspend fun loadMessage(id: String, session: MailSessionTicket?): MailMessage {
@@ -390,14 +528,21 @@ class MailViewModelReconnectTest {
     private class FakeAttachmentDownloader(private val failure: Exception? = null) : AttachmentDownloader {
         /** When set, download suspends on it — completes when the test says. */
         var gate: CompletableDeferred<Unit>? = null
+        var startedCalls = 0
+            private set
+        var finishedCalls = 0
+            private set
 
         override suspend fun download(
             messageId: String,
             attachment: MailAttachment,
+            /** Not checked here: the view model does. */
             session: MailSessionTicket?,
         ): String {
+            startedCalls++
             gate?.await()
             failure?.let { throw it }
+            finishedCalls++
             return "content://oumatjie/attachment"
         }
     }

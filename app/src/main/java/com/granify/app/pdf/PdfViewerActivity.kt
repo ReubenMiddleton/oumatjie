@@ -5,30 +5,43 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Parcelable
 import android.view.View
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.commitNow
+import androidx.lifecycle.lifecycleScope
+import com.granify.app.OumatjieApplication
 import com.granify.app.R
 import com.granify.app.data.attachments.AttachmentCache
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+private const val EXTRA_DOCUMENT_URI = "document_uri"
 
 /**
  * Hosts the document viewer outside Compose, since androidx.pdf's PdfViewerFragment is a
  * classic View/Fragment component (see docs/SETUP.md: "AndroidX PDF viewer behind a
  * replaceable viewer boundary").
  */
-class PdfViewerActivity : AppCompatActivity(R.layout.activity_pdf_viewer), PdfLoadCallback {
+class PdfViewerActivity :
+    AppCompatActivity(R.layout.activity_pdf_viewer),
+    PdfLoadCallback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val documentUri = intent.parcelableExtra(EXTRA_DOCUMENT_URI, Uri::class.java)
-        if (documentUri == null) {
+        val documentUri = intent.documentUri()
+        val gateKey = (application as OumatjieApplication).container.documentViewerGate.key
+        val openedWithKey = intent.getStringExtra(EXTRA_GATE_KEY)
+        if (documentUri == null || openedWithKey != gateKey.value) {
             finish()
             return
+        }
+        lifecycleScope.launch {
+            gateKey.first { it != openedWithKey }
+            finish()
         }
         val documentTitle = intent.getStringExtra(EXTRA_DOCUMENT_TITLE)
             ?: getString(R.string.pdf_default_title)
@@ -61,29 +74,30 @@ class PdfViewerActivity : AppCompatActivity(R.layout.activity_pdf_viewer), PdfLo
     override fun onDestroy() {
         super.onDestroy()
         // A true finish (not a rotation) is the last moment Oumatjie can promptly delete the
-        // cached copy; OumatjieApplication also sweeps this on next launch as a backstop.
+        // cached copy; OumatjieApplication also sweeps this on next launch as a backstop. Only
+        // this document: Android may run this late, when the reader has already opened another.
         if (isFinishing) {
-            AttachmentCache.clear(applicationContext)
+            intent.documentUri()?.let { AttachmentCache.delete(applicationContext, it) }
         }
     }
 
     companion object {
         private const val PDF_FRAGMENT_TAG = "pdf_fragment"
-        private const val EXTRA_DOCUMENT_URI = "document_uri"
+        private const val EXTRA_GATE_KEY = "gate_key"
         private const val EXTRA_DOCUMENT_TITLE = "document_title"
 
-        fun createIntent(context: Context, documentUri: Uri, documentTitle: String? = null): Intent =
+        fun createIntent(context: Context, documentUri: Uri, gateKey: String, documentTitle: String? = null): Intent =
             Intent(context, PdfViewerActivity::class.java).apply {
                 putExtra(EXTRA_DOCUMENT_URI, documentUri)
+                putExtra(EXTRA_GATE_KEY, gateKey)
                 if (documentTitle != null) putExtra(EXTRA_DOCUMENT_TITLE, documentTitle)
             }
     }
 }
 
-private fun <T : Parcelable> Intent.parcelableExtra(key: String, clazz: Class<T>): T? =
-    if (Build.VERSION.SDK_INT >= 33) {
-        getParcelableExtra(key, clazz)
-    } else {
-        @Suppress("DEPRECATION")
-        getParcelableExtra(key)
-    }
+private fun Intent.documentUri(): Uri? = if (Build.VERSION.SDK_INT >= 33) {
+    getParcelableExtra(EXTRA_DOCUMENT_URI, Uri::class.java)
+} else {
+    @Suppress("DEPRECATION")
+    getParcelableExtra(EXTRA_DOCUMENT_URI)
+}
