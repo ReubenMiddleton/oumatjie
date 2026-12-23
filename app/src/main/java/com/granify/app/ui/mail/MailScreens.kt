@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +40,7 @@ import com.granify.app.data.MailLink
 import com.granify.app.data.MailMessage
 import com.granify.app.data.MailSummary
 import com.granify.app.data.categories.MailCategory
+import com.granify.app.data.isOpenablePdf
 import com.granify.app.ui.components.ConfirmationDialog
 import com.granify.app.ui.components.InfoCardTone
 import com.granify.app.ui.components.OumatjieButton
@@ -48,6 +51,7 @@ import com.granify.app.ui.components.OumatjieTertiaryButton
 
 @Composable
 internal fun InboxScreen(
+    listState: LazyListState,
     messages: List<MailSummary>,
     isWholeInbox: Boolean,
     firstContactMessageIds: Set<String>,
@@ -65,6 +69,7 @@ internal fun InboxScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -300,8 +305,12 @@ internal fun MessageScreen(
         )
     }
 
+    val listState = rememberLazyListState()
+    ScrollToErrors(errorMessage, linkError, listState)
+
     BackHandler(onBack = onBack)
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -309,21 +318,8 @@ internal fun MessageScreen(
         item {
             OumatjieTertiaryButton(label = "Back to your mail", onClick = onBack)
         }
-        if (errorMessage != null) {
-            item {
-                OumatjieInfoCard(tone = InfoCardTone.Problem) {
-                    Text(errorMessage, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
-        val failedOpenMessage = linkError
-        if (failedOpenMessage != null) {
-            item {
-                OumatjieInfoCard(tone = InfoCardTone.Problem) {
-                    Text(failedOpenMessage, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
+        errorCard(errorMessage)
+        errorCard(linkError)
         item {
             Text(
                 text = message.summary.subject,
@@ -378,7 +374,13 @@ internal fun MessageScreen(
                 )
             }
             items(message.links, key = { it.destination }) { link ->
-                LinkCard(link = link, onOpen = { pendingLink = link })
+                LinkCard(
+                    link = link,
+                    onOpen = {
+                        linkError = null
+                        pendingLink = link
+                    },
+                )
             }
         }
         items(message.attachments, key = { it.id }) { attachment ->
@@ -401,7 +403,7 @@ internal fun MessageScreen(
 }
 
 /**
- * A calm, dismissible note on the first message ever received from a sender
+ * A calm, dismissible note on mail from a sender whose mail has not been opened before
  * (docs/AI_ASSISTANT.md, feature 1; docs/PRODUCT_PRINCIPLES.md: "Unknown senders... receive
  * calm, factual warnings"). Neutral styling on purpose — this is informational, not an alarm.
  */
@@ -409,7 +411,7 @@ internal fun MessageScreen(
 private fun FirstContactBanner(onDismiss: () -> Unit) {
     OumatjieInfoCard(tone = InfoCardTone.Highlight, contentSpacing = 12.dp) {
         Text(
-            "You haven't received mail from this address before.",
+            "You have not opened mail from this address before.",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
@@ -494,7 +496,9 @@ private fun AttachmentCard(attachment: MailAttachment, isDownloading: Boolean, o
         if (attachment.isPasswordProtected) {
             Text("This document needs a password.", style = MaterialTheme.typography.bodyLarge)
         }
-        if (isDownloading) {
+        if (!isOpenablePdf(attachment.mimeType)) {
+            Text("Oumatjie can only open PDF documents.", style = MaterialTheme.typography.bodyLarge)
+        } else if (isDownloading) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(modifier = Modifier.height(28.dp))
                 Text("Opening…", style = MaterialTheme.typography.titleLarge)

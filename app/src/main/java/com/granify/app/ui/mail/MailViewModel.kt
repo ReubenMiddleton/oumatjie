@@ -58,7 +58,7 @@ data class MailUiState(
     /** Shown on the inbox when a refresh fails. Distinct from [errorMessage], which replaces the inbox. */
     val refreshErrorMessage: String? = null,
     val downloadingAttachmentId: String? = null,
-    /** Message ids whose sender had never been seen before this inbox load — see
+    /** Message ids from senders whose mail has never been opened — see
      * docs/AI_ASSISTANT.md, "First-contact sender flagging". */
     val firstContactMessageIds: Set<String> = emptySet(),
     /** Tier 1 (no AI) category, by message id, for messages a local rule confidently matched —
@@ -100,6 +100,18 @@ internal fun MailUiState.withLoadedInbox(loaded: LoadedInbox): MailUiState = cop
     categoryByMessageId = loaded.categoryByMessageId,
 )
 
+/** Back to the inbox. The open message has been read now, so its sender is no longer new. */
+private fun MailUiState.withoutOpenMessage(): MailUiState {
+    val sender = selectedMessage?.summary?.senderAddress
+    val fromSender = inbox.filter { it.senderAddress.equals(sender, ignoreCase = true) }.map { it.id }
+    return copy(
+        selectedMessage = null,
+        firstContactMessageIds = firstContactMessageIds - fromSender.toSet(),
+        scamCheck = ScamCheckUiState.Idle,
+        summary = SummaryUiState.Idle,
+    )
+}
+
 /** Demo mail has no ticket and is always live. */
 private fun MailSessionTicket?.isLive(): Boolean = this?.isCurrent() ?: true
 
@@ -128,15 +140,12 @@ private fun errorMessageFor(failure: Throwable, fallback: String): String {
 private fun Throwable.requestsReconnect(): Boolean = this is MailAuthException &&
     authReason == MailAuthReason.RESOLUTION_REQUIRED
 
-private suspend fun KnownSendersRepository.loadedInbox(load: InboxLoad, shown: MailUiState): LoadedInbox {
-    val messages = load.messagesKeeping(shown.inbox)
-    // An incomplete check must not take a "New sender" warning away; only a complete one may.
-    val stillFlagged = if (load.isComplete) emptySet() else shown.firstContactMessageIds
+private suspend fun KnownSendersRepository.loadedInbox(load: InboxLoad, shown: List<MailSummary>): LoadedInbox {
+    val messages = load.messagesKeeping(shown)
     val firstContactMessageIds = messages
-        .filter { it.id in stillFlagged || isFirstContact(it.senderAddress) }
+        .filter { isFirstContact(it.senderAddress) }
         .map { it.id }
         .toSet()
-    recordSeen(messages.map { it.senderAddress })
     return LoadedInbox(
         messages = messages,
         isWholeInbox = load.isComplete && !load.hasMore,
@@ -221,7 +230,7 @@ class MailViewModel(
                     }
                     // Initial load still shows whatever was mapped, including a partial page.
                     // Closing an open message stays on this path only.
-                    val loaded = knownSendersRepository.loadedInbox(load, _state.value)
+                    val loaded = knownSendersRepository.loadedInbox(load, _state.value.inbox)
                     if (!session.isLive()) return@onSuccess
                     _state.update {
                         it.withLoadedInbox(loaded).copy(
@@ -266,7 +275,7 @@ class MailViewModel(
                             )
                         }
                     } else {
-                        val loaded = knownSendersRepository.loadedInbox(load, _state.value)
+                        val loaded = knownSendersRepository.loadedInbox(load, _state.value.inbox)
                         if (!session.isLive()) return@onSuccess
                         _state.update {
                             it.withLoadedInbox(loaded).copy(
@@ -318,6 +327,8 @@ class MailViewModel(
                             summary = SummaryUiState.Idle,
                         )
                     }
+                    // Known from here on. The warning stays up while this message is open.
+                    knownSendersRepository.recordSeen(listOf(message.summary.senderAddress))
                 }
                 .onFailureIgnoringCancellation { failure ->
                     if (!session.isLive()) return@onFailureIgnoringCancellation
@@ -349,10 +360,7 @@ class MailViewModel(
                             inbox = state.inbox.map { summary ->
                                 if (summary.id == message.summary.id) summary.copy(isUnread = false) else summary
                             },
-                            selectedMessage = null,
-                            scamCheck = ScamCheckUiState.Idle,
-                            summary = SummaryUiState.Idle,
-                        )
+                        ).withoutOpenMessage()
                     }
                 }
                 .onFailureIgnoringCancellation { failure ->
@@ -391,10 +399,7 @@ class MailViewModel(
                         state.copy(
                             isLoading = false,
                             inbox = state.inbox.filterNot { it.id == message.summary.id },
-                            selectedMessage = null,
-                            scamCheck = ScamCheckUiState.Idle,
-                            summary = SummaryUiState.Idle,
-                        )
+                        ).withoutOpenMessage()
                     }
                     _snackbarMessages.send("Moved to Trash. You can get it back from Trash for 30 days.")
                 }
@@ -511,12 +516,9 @@ class MailViewModel(
         summarizeJob?.cancel()
         _state.update {
             it.copy(
-                selectedMessage = null,
                 errorMessage = null,
                 downloadingAttachmentId = null,
-                scamCheck = ScamCheckUiState.Idle,
-                summary = SummaryUiState.Idle,
-            )
+            ).withoutOpenMessage()
         }
     }
 

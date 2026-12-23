@@ -31,7 +31,7 @@ fun GmailMessage.toSummary(now: ZonedDateTime = ZonedDateTime.now()): MailSummar
         senderName = senderName,
         senderAddress = senderAddress,
         subject = findHeader(headers, "Subject")?.takeIf { it.isNotBlank() } ?: "(No subject)",
-        preview = snippet,
+        preview = decodeEntities(snippet),
         receivedLabel = receivedLabel(internalDate?.toLongOrNull(), now),
         isUnread = labelIds.contains("UNREAD"),
         attachmentCount = attachments.size,
@@ -43,7 +43,7 @@ fun GmailMessage.toMailMessage(now: ZonedDateTime = ZonedDateTime.now()): MailMe
     val attachments = mutableListOf<MailAttachment>()
     collectAttachments(root, attachments)
 
-    val bodyText = extractBodyText(root).ifBlank { snippet }
+    val bodyText = extractBodyText(root).ifBlank { decodeEntities(snippet) }
     val paragraphs = bodyText
         .split(Regex("\n\\s*\n"))
         .map { it.trim() }
@@ -117,21 +117,19 @@ private fun collectAttachments(part: GmailMessagePart, into: MutableList<MailAtt
     part.parts.forEach { collectAttachments(it, into) }
 }
 
-private val HTML_ENTITIES = mapOf(
-    "&amp;" to "&", "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"",
-    "&#39;" to "'", "&apos;" to "'", "&nbsp;" to " ",
+private val NAMED_ENTITIES = mapOf(
+    "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ",
+    "lsquo" to "‘", "rsquo" to "’", "ldquo" to "“", "rdquo" to "”",
+    "ndash" to "–", "mdash" to "—", "hellip" to "…", "bull" to "•", "euro" to "€", "zwnj" to "\u200C",
 )
 
 internal fun stripHtml(html: String): String {
-    var text = html
+    val text = html
         .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), "")
         .replace(Regex("(?is)<br\\s*/?>"), "\n")
         .replace(Regex("(?is)</(p|div|tr|li|h[1-6])>"), "\n")
         .replace(Regex("(?is)<.*?>"), "")
-    for ((entity, replacement) in HTML_ENTITIES) {
-        text = text.replace(entity, replacement)
-    }
-    return text.replace(Regex("[ \\t]+"), " ").trim()
+    return decodeEntities(text).replace(Regex("[ \\t]+"), " ").trim()
 }
 
 /**
@@ -241,14 +239,29 @@ private fun mergeLinks(hrefs: List<MailLink>, raw: List<MailLink>): List<MailLin
     return labelsByDestination.map { (destination, labels) -> MailLink(destination, labels) }
 }
 
-private fun decodeEntities(text: String): String {
-    var decoded = text
-    for ((entity, replacement) in HTML_ENTITIES) {
-        decoded = decoded.replace(entity, replacement)
+/** Decodes each entity once, so text that spells out an entity stays as it was written. */
+private fun decodeEntities(text: String): String = ENTITY.replace(text) { match ->
+    val name = match.groupValues[1]
+    val codePoint = when {
+        name.startsWith("#x", ignoreCase = true) -> name.drop(2).toIntOrNull(radix = HEX)
+        name.startsWith("#") -> name.drop(1).toIntOrNull()
+        else -> null
     }
-    return decoded
+    codePoint?.let(::characterFor) ?: NAMED_ENTITIES[name] ?: match.value
 }
 
+/** Null for a code that is not a readable character. 128 to 159 mean Windows-1252, as in browsers. */
+private fun characterFor(codePoint: Int): String? = when {
+    codePoint in WINDOWS_1252_CODES -> String(byteArrayOf(codePoint.toByte()), charset("windows-1252"))
+    !Character.isDefined(codePoint) -> null
+    Character.getType(codePoint) == Character.SURROGATE.toInt() -> null
+    Character.isISOControl(codePoint) && !Character.isWhitespace(codePoint) -> null
+    else -> String(Character.toChars(codePoint))
+}
+
+private const val HEX = 16
+private val WINDOWS_1252_CODES = 128..159
+private val ENTITY = Regex("""&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]+);""")
 private val ANCHOR = Regex("""(?is)<a\b([^>]*)>(.*?)</a>""")
 private val UNCLOSED_ANCHOR = Regex("""(?is)<a\b""")
 private val HREF_ATTRIBUTE = Regex("""(?is)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")

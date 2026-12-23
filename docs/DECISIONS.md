@@ -160,6 +160,22 @@ What "verified" actually means for this snapshot, so it doesn't need to be re-de
 
 ## Decisions
 
+### Fixes from the first full run against real Gmail (2026-12-22)
+- **A sender is new until their mail has been opened**, not until it has been listed. One check for
+  new mail used to clear every **New sender** warning, read or not. The warning now says "You have
+  not opened mail from this address before", which is what is known. Older unread mail keeps it too. This
+  replaces the 2026-08-24 rule, under which every listed sender counted as known.
+- **Errors on the message screen are scrolled into view.** They appear at the top, while the buttons
+  that cause them are at the bottom, so a failed **Open document** looked like a dead button.
+- **An attachment that is not a PDF says so** and has no **Open document** button.
+- **Going back returns to the same place in the inbox.**
+- **Gmail's previews are HTML-escaped**, so codes such as `&#39;` are now decoded, each one once.
+- **Passing messages at the bottom are larger**, last ten seconds and can be dismissed.
+
+Left for later: Oumatjie shows an email's plain-text copy when there is one, and Gmail writes bold as
+asterisks and puts list numbers on their own lines there. Using the formatted copy is a larger change,
+because it also decides which links are shown.
+
 ### New mail comes in even when one message cannot be read (2026-12-22)
 Replaces the 2026-10-05 rule that an incomplete page never replaces the inbox. Under that rule, one
 message that always failed kept all later mail out until the app restarted.
@@ -168,7 +184,7 @@ message that always failed kept all later mail out until the app restarted.
 was read this time, plus the copy already on screen of any message that failed this time. A message
 that failed and was never shown is left out. The inbox then says that some mail could not be loaded,
 and is never called empty. If nothing at all could be read, the check failed: the inbox stays as it
-was and says so. As before, only a complete check may clear a **New sender** warning.
+was and says so.
 
 ### Every screen keeps clear of the system bars; buttons are not pills (2026-12-22)
 From Android 15, an app is drawn behind the status and navigation bars, and taps under the status

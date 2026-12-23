@@ -120,8 +120,8 @@ class AccessibilitySemanticsTest {
     // Deliberately NOT tested here: the "New sender" first-contact label. It looks like it belongs
     // beside the "Unread" assertion above, and an earlier draft of this file asserted it — but it
     // is not a semantics guarantee, it is persisted product state, and the assertion is
-    // unstable by construction. `DataStoreKnownSendersRepository` writes every sender it has shown
-    // to disk, so `isFirstContact` returns false forever afterwards: the label is present on a
+    // unstable by construction. `DataStoreKnownSendersRepository` writes every sender whose mail
+    // was opened to disk, so `isFirstContact` returns false forever afterwards: the label is present on a
     // freshly-installed app and absent on every subsequent run, including the second CI run on a
     // reused emulator. Testing it properly needs a test that clears app data first (or injects a
     // fake KnownSendersRepository), which is a different kind of test from this file's.

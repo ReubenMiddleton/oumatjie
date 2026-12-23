@@ -287,6 +287,31 @@ class MimePayloadParsingTest {
     }
 
     @Test
+    fun toSummary_previewShowsCharactersNotTheirHtmlCodes() {
+        val message = GmailMessage(id = "msg", snippet = "They&#39;re here &amp; it&#x2019;s &lt;fine&gt; &unknown;")
+
+        assertEquals("They're here & it’s <fine> &unknown;", message.toSummary(now).preview)
+    }
+
+    @Test
+    fun stripHtml_decodesOldWindowsCodesAndLeavesUnreadableOnes() {
+        assertEquals("it’s &#0; &#xD800; &#99999999;", stripHtml("it&#146;s &#0; &#xD800; &#99999999;"))
+    }
+
+    @Test
+    fun authoritativeUrl_hiddenCharactersWrittenAsCodesAreStillRejected() {
+        for (code in listOf("&zwnj;", "&#8204;", "&#x202E;")) {
+            val message = messageFrom(html = """<a href="https://exa${code}mple.com/">Open</a>""")
+            assertTrue(code, message.links.isEmpty())
+        }
+    }
+
+    @Test
+    fun stripHtml_decodesEachCodeOnlyOnce() {
+        assertEquals("Type &lt; for <", stripHtml("<p>Type &amp;lt; for &lt;</p>"))
+    }
+
+    @Test
     fun toMailMessage_snippetIsNotALinkSource() {
         val message = GmailMessage(
             id = "msg",

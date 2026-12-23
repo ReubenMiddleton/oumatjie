@@ -38,7 +38,7 @@ project has been created yet — see docs/SETUP.md §4 for exactly what that lea
   implementations share `data/attachments/` for downloading and caching documents.
   `data/settings/SettingsRepository` persists the text size choice, AI-feature toggle, and API
   key with DataStore. `data/senders/KnownSendersRepository` remembers which sender addresses
-  have ever been seen, for first-contact flagging.
+  the reader has opened mail from, for first-contact flagging.
 - `session/` — `SessionViewModel` owns whether the user is signed in, in the demo, or signed
   out, and drives which repository the rest of the app is given. `session/SessionRepository`
   remembers *which* verified account signed in before (never a token), so startup can check it

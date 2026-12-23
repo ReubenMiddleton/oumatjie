@@ -1,8 +1,8 @@
 package com.granify.app.data.senders
 
 /**
- * A local, on-device record of sender addresses Oumatjie has ever shown the user, so a message
- * screen can tell them "you haven't received mail from this address before" — modeled on
+ * A local, on-device record of senders whose mail the user has opened, so a message screen can
+ * tell them "you have not opened mail from this address before" — modeled on
  * Microsoft Exchange's "First Contact Safety Tip" (see docs/ROADMAP.md's research findings).
  *
  * Deliberately not AI, not a network call, and not scoped to the current inbox fetch alone —

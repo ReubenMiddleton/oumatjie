@@ -220,6 +220,40 @@ class MailViewModelTest {
     }
 
     @Test
+    fun newSenderWarning_staysUntilTheMessageHasBeenOpened() = runTest {
+        val repository = FakeMailRepository()
+        val id = repository.message.summary.id
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+
+        viewModel.refreshInbox()
+        assertTrue("Checking for mail is not reading it", id in viewModel.state.value.firstContactMessageIds)
+
+        viewModel.openMessage(id)
+        assertTrue("It must still show while reading", id in viewModel.state.value.firstContactMessageIds)
+
+        viewModel.closeMessage()
+        viewModel.refreshInbox()
+        assertFalse(id in viewModel.state.value.firstContactMessageIds)
+    }
+
+    @Test
+    fun newSenderWarning_goesFromTheirOtherMailTooAfterReadingOne() = runTest {
+        val repository = FakeMailRepository()
+        val first = repository.message.summary
+        val second = summary(id = "second", from = first.senderAddress.uppercase())
+        val other = summary(id = "other", from = "other@example.test")
+        repository.inboxResults = listOf(InboxLoad(listOf(first, second, other)))
+        val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), FakeKnownSendersRepository())
+        viewModel.loadInbox()
+
+        viewModel.openMessage(first.id)
+        viewModel.closeMessage()
+
+        assertEquals(setOf(other.id), viewModel.state.value.firstContactMessageIds)
+    }
+
+    @Test
     fun loadInbox_doesNotFlagAMessageFromAnAlreadyKnownSender() = runTest {
         val repository = FakeMailRepository()
         val knownSenders = FakeKnownSendersRepository(alreadyKnown = setOf(repository.message.summary.senderAddress))
@@ -231,13 +265,15 @@ class MailViewModelTest {
     }
 
     @Test
-    fun loadInbox_recordsEverySenderSeenSoALaterLoadWouldNotReflagThem() = runTest {
+    fun openMessage_recordsItsSenderButLoadingTheInboxDoesNot() = runTest {
         val repository = FakeMailRepository()
         val knownSenders = FakeKnownSendersRepository()
         val viewModel = MailViewModel(repository, FakeAttachmentDownloader(), knownSenders)
 
         viewModel.loadInbox()
+        assertTrue(knownSenders.recorded.isEmpty())
 
+        viewModel.openMessage(repository.message.summary.id)
         assertTrue(repository.message.summary.senderAddress in knownSenders.recorded)
     }
 
@@ -290,9 +326,9 @@ class MailViewModelTest {
         assertNull(viewModel.state.value.errorMessage)
         assertNull(viewModel.state.value.refreshErrorMessage)
         assertTrue("message-2" in viewModel.state.value.firstContactMessageIds)
-        assertFalse("message-1" in viewModel.state.value.firstContactMessageIds)
+        assertTrue("message-1" in viewModel.state.value.firstContactMessageIds)
         assertEquals(StarterCategories.Bills, viewModel.state.value.categoryByMessageId["message-2"])
-        assertEquals("new@example.test", knownSenders.recorded.single { it == "new@example.test" })
+        assertTrue(knownSenders.recorded.isEmpty())
     }
 
     @Test
@@ -355,7 +391,6 @@ class MailViewModelTest {
             assertFalse(viewModel.state.value.isWholeInbox)
             assertFalse(viewModel.state.value.isRefreshing)
         }
-        assertTrue("new@example.test" in knownSenders.recorded)
         assertEquals(setOf(arrived.id, shown.id), viewModel.state.value.firstContactMessageIds)
     }
 

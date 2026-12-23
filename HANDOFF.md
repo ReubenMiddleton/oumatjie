@@ -53,7 +53,7 @@ web view — a real, from-scratch native app.
 
 The sign-in and session-reconnection work is finished on the local branch `recovery/auth-session`
 and is not pushed. `main` is still at `a9c5a07`, where the static checks fail; this branch fixes
-them. 206 unit tests, both static checks, and the debug and release builds pass.
+them. 212 unit tests, both static checks, and the debug and release builds pass.
 
 Start with two entries in [`docs/DECISIONS.md`](docs/DECISIONS.md): the 2026-12-22 verification
 summary, which says what is **not** proven yet, and "Sign-in ownership, unverified accounts and

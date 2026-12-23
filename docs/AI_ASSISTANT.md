@@ -52,7 +52,7 @@ Build in this order. Each is independently useful — nothing later in the list 
 for something earlier.
 
 1. **First-contact sender flagging. ✅ Implemented 2026-08-24.** Not AI. A calm, dismissible note
-   on the first email ever received from a given address ("You haven't received mail from this
+   on mail from an address the reader has not opened mail from ("You have not opened mail from this
    address before"), modeled on Outlook/Exchange's "First Contact Safety Tip." Implementation is
    a local lookup against sender addresses already present in the fetched mail — no network call,
    no new permission, no dependency. Ships before anything else on this list, including before
