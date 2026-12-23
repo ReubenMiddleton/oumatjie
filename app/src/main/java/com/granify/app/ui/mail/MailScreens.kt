@@ -54,7 +54,6 @@ internal fun InboxScreen(
     listState: LazyListState,
     messages: List<MailSummary>,
     isWholeInbox: Boolean,
-    firstContactMessageIds: Set<String>,
     categoryByMessageId: Map<String, MailCategory>,
     isRefreshing: Boolean,
     refreshErrorMessage: String?,
@@ -125,7 +124,6 @@ internal fun InboxScreen(
         items(messages, key = { it.id }) { message ->
             MailCard(
                 message = message,
-                isFirstContact = message.id in firstContactMessageIds,
                 category = categoryByMessageId[message.id],
                 enabled = !isRefreshing,
                 onClick = { onOpen(message.id) },
@@ -162,8 +160,8 @@ private fun HelpDialog(onDismiss: () -> Unit) {
 @Composable
 private fun MailCard(
     message: MailSummary,
-    isFirstContact: Boolean,
     category: MailCategory?,
+    /** False while a refresh is running: the mail stays readable but cannot be opened. */
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -211,17 +209,9 @@ private fun MailCard(
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
-            if (isFirstContact) {
-                Text(
-                    text = "New sender",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
             if (category != null) {
                 // Tier 1 (no AI) categorization — docs/AI_ASSISTANT.md, "Categorization
-                // design". Neutral styling on purpose: unlike "Unread"/"New sender" above, a
+                // design". Neutral styling on purpose: unlike "Unread" above, a
                 // category is routine metadata, not something that needs attention.
                 Text(
                     text = category.label,
@@ -263,7 +253,6 @@ internal fun MessageScreen(
     var showTrashConfirmation by remember { mutableStateOf(false) }
     var pendingLink by remember(message.summary.id) { mutableStateOf<MailLink?>(null) }
     var linkError by remember(message.summary.id) { mutableStateOf<String?>(null) }
-    var firstContactDismissed by remember(message.summary.id) { mutableStateOf(false) }
     val (readAloudController, isSpeaking) = rememberReadAloudController()
     val readAloudText = remember(message) {
         buildString {
@@ -292,7 +281,7 @@ internal fun MessageScreen(
     pendingLink?.let { link ->
         ConfirmationDialog(
             title = "Leave this message?",
-            explanation = leaveMessageExplanation(link.destination),
+            explanation = leaveMessageExplanation(link.destination, isFirstContact),
             confirmLabel = "Open link",
             onConfirm = {
                 pendingLink = null
@@ -335,10 +324,8 @@ internal fun MessageScreen(
             )
             Text(message.summary.senderAddress, style = MaterialTheme.typography.bodyLarge)
         }
-        if (isFirstContact && !firstContactDismissed) {
-            item {
-                FirstContactBanner(onDismiss = { firstContactDismissed = true })
-            }
+        if (isFirstContact) {
+            item { FirstContactNote() }
         }
         item {
             ScamCheckBanner(
@@ -403,23 +390,19 @@ internal fun MessageScreen(
 }
 
 /**
- * A calm, dismissible note on mail from a sender whose mail has not been opened before
- * (docs/AI_ASSISTANT.md, feature 1; docs/PRODUCT_PRINCIPLES.md: "Unknown senders... receive
- * calm, factual warnings"). Neutral styling on purpose — this is informational, not an alarm.
+ * A plain note on the first mail opened from an address (docs/AI_ASSISTANT.md, feature 1). It is
+ * grey because being new is normal; amber is for a real reason to look closer. It cannot be
+ * dismissed, and nothing replaces it later: having opened mail before never means "safe".
  */
 @Composable
-private fun FirstContactBanner(onDismiss: () -> Unit) {
-    OumatjieInfoCard(tone = InfoCardTone.Highlight, contentSpacing = 12.dp) {
+private fun FirstContactNote() {
+    // Merged so TalkBack reads the note as one piece.
+    OumatjieInfoCard(modifier = Modifier.semantics(mergeDescendants = true) {}) {
+        Text(FIRST_CONTACT, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
-            "You have not opened mail from this address before.",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            "Take a moment before clicking links or replying with personal information.",
+            "If you are not sure who sent it, ask someone you trust before you open a link or reply.",
             style = MaterialTheme.typography.bodyLarge,
         )
-        OumatjieTertiaryButton(label = "Got it", onClick = onDismiss)
     }
 }
 
@@ -485,7 +468,7 @@ private fun SummarySection(summary: SummaryUiState, onSummarize: () -> Unit) {
 
 @Composable
 private fun AttachmentCard(attachment: MailAttachment, isDownloading: Boolean, onOpen: () -> Unit) {
-    OumatjieInfoCard(tone = InfoCardTone.Highlight, contentSpacing = 10.dp) {
+    OumatjieInfoCard(contentSpacing = 10.dp) {
         Text("Document", style = MaterialTheme.typography.labelLarge)
         Text(
             attachment.name,

@@ -87,16 +87,14 @@ class AccessibilitySemanticsTest {
             .assertHasClickAction()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
 
+        // The demo load takes 250ms, which a busy emulator can miss. With the test clock stopped,
+        // the screen stays as it is while checking until the assertions are done.
+        composeRule.mainClock.autoAdvance = false
         composeRule.onNodeWithText("Check for new mail").performClick()
-        // The demo load waits 250ms. Assert the disabled card in that same poll, or the
-        // check can finish before a later assertion runs.
-        composeRule.waitUntil(TIMEOUT_MS) {
-            val checking = composeRule.onAllNodesWithText("Checking for new mail…").fetchSemanticsNodes().isNotEmpty()
-            checking &&
-                runCatching {
-                    composeRule.onNodeWithText(DEMO_SUBJECT).assertIsNotEnabled()
-                }.isSuccess
-        }
+        repeat(FRAMES_TO_SHOW_CHECKING) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.onNodeWithText("Checking for new mail…").assertIsDisplayed()
+        composeRule.onNodeWithText(DEMO_SUBJECT).assertIsNotEnabled()
+        composeRule.mainClock.autoAdvance = true
         composeRule.onNodeWithText("Your mail").assertIsDisplayed()
         composeRule.onAllNodesWithText("Something went wrong").assertCountEquals(0)
 
@@ -117,11 +115,11 @@ class AccessibilitySemanticsTest {
         composeRule.onAllNodesWithText("Unread").onFirst().assertIsDisplayed()
     }
 
-    // Deliberately NOT tested here: the "New sender" first-contact label. It looks like it belongs
-    // beside the "Unread" assertion above, and an earlier draft of this file asserted it — but it
+    // Deliberately NOT tested here: the first-contact note. It looks like it belongs
+    // in the message tests below, and an earlier draft of this file asserted it — but it
     // is not a semantics guarantee, it is persisted product state, and the assertion is
     // unstable by construction. `DataStoreKnownSendersRepository` writes every sender whose mail
-    // was opened to disk, so `isFirstContact` returns false forever afterwards: the label is present on a
+    // was opened to disk, so `isFirstContact` returns false forever afterwards: the note is present on a
     // freshly-installed app and absent on every subsequent run, including the second CI run on a
     // reused emulator. Testing it properly needs a test that clears app data first (or injects a
     // fake KnownSendersRepository), which is a different kind of test from this file's.
@@ -181,6 +179,7 @@ class AccessibilitySemanticsTest {
 
     private companion object {
         const val TIMEOUT_MS = 10_000L
+        const val FRAMES_TO_SHOW_CHECKING = 3
 
         // Fixtures from data/MockMailRepository. If the demo inbox copy changes, these change.
         const val DEMO_SUBJECT = "Your monthly statement is ready"

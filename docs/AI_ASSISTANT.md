@@ -51,13 +51,13 @@ detection rather than the features the user listed first.
 Build in this order. Each is independently useful — nothing later in the list is a prerequisite
 for something earlier.
 
-1. **First-contact sender flagging. ✅ Implemented 2026-08-24.** Not AI. A calm, dismissible note
-   on mail from an address the reader has not opened mail from ("You have not opened mail from this
-   address before"), modeled on Outlook/Exchange's "First Contact Safety Tip." Implementation is
+1. **First-contact sender flagging. ✅ Implemented 2026-08-24.** Not AI. A calm grey note
+   on the first mail opened from an address ("This is the first email you have opened in Oumatjie
+   from this email address"), repeated before a link in that mail is opened. Modeled on Outlook/Exchange's "First Contact Safety Tip." Implementation is
    a local lookup against sender addresses already present in the fetched mail — no network call,
    no new permission, no dependency. Ships before anything else on this list, including before
    any AI provider is wired in at all. Real implementation: `data/senders/KnownSendersRepository`
-   / `DataStoreKnownSendersRepository`; UI: `MailScreens.kt`'s `FirstContactBanner`.
+   / `DataStoreKnownSendersRepository`; UI: `MailScreens.kt`'s `FirstContactNote`.
 2. **Scam / phishing calm warning. ✅ Implemented 2026-08-24.** The flagship AI feature, per the
    reasoning above. Triggered per-message, only when the user opens a message (never a background
    scan — see "Trigger model" below), and only when a real AI provider key is configured (never

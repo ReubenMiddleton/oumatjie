@@ -42,7 +42,7 @@ hex" scheme (see "Avoiding a generic/AI-generated look" below).
 | `onPrimary` | `#FFFFFF` | Text/icons on `primary`. |
 | `primaryContainer` | `#D7F4E5` | Unread mail cards in the inbox. |
 | `onPrimaryContainer` | `#082C20` | Text on `primaryContainer`. |
-| `secondaryContainer` | `#FFE7B3` | A warm amber — "worth a second look" surfaces: the first-contact note, a scam-check result, an attachment card. Calm, not alarming (`docs/PRODUCT_PRINCIPLES.md`: "calm, factual warnings"). |
+| `secondaryContainer` | `#FFE7B3` | A warm amber — "worth a second look" surfaces: a link, a scam-check result, the "Connect again" card. Calm, not alarming (`docs/PRODUCT_PRINCIPLES.md`: "calm, factual warnings"). |
 | `onSecondaryContainer` | `#392D00` | Text on `secondaryContainer`. |
 | `background` / `surface` | `#FFFDF7` | An off-white, not stark `#FFFFFFFF` — softer under the amount of reading this app expects. |
 | `onBackground` / `onSurface` | `#1C1B18` | Body text. Warm near-black, not pure `#000000`, to match the warm background. |
@@ -139,9 +139,10 @@ failure, message-load failure). They'd already drifted slightly (some used a har
 un-themed default) despite being the same design intent. All six now build on `OumatjieInfoCard`
 with one of three `InfoCardTone` values:
 
-- **`Neutral`** (`surfaceVariant`) — routine information the user asked for. A message summary.
-- **`Highlight`** (`secondaryContainer`) — worth a second look, but calm, not alarming. A new
-  sender, a scam-check finding, an attachment's details.
+- **`Neutral`** (`surfaceVariant`) — routine information the user asked for. A message
+  summary, an attachment's details, the first-contact note.
+- **`Highlight`** (`secondaryContainer`) — worth a second look, but calm, not alarming. A link,
+  a scam-check finding, the "Connect again" card.
 - **`Problem`** (`errorContainer`) — something genuinely failed or blocks progress. A sign-in
   failure, a message-load error.
 

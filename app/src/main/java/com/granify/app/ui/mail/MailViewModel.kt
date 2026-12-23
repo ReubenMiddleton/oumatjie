@@ -327,7 +327,7 @@ class MailViewModel(
                             summary = SummaryUiState.Idle,
                         )
                     }
-                    // Known from here on. The warning stays up while this message is open.
+                    // No longer new from here on, which does not mean trusted. The note stays while this is open.
                     knownSendersRepository.recordSeen(listOf(message.summary.senderAddress))
                 }
                 .onFailureIgnoringCancellation { failure ->

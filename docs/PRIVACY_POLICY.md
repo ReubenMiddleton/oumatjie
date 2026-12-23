@@ -63,8 +63,8 @@ Everything Oumatjie stores lives on your device, not on a server:
   Anthropic API key — stored locally using Android's DataStore, never transmitted anywhere except
   that the API key is used to authenticate your own requests directly to Anthropic when you use
   an AI feature.
-- A list of sender addresses whose mail you have opened, used only to show a "You have not opened
-  mail from this address before" note on mail from anyone else. This list
+- A list of sender addresses whose mail you have opened, used only to show a "This is the first
+  email you have opened in Oumatjie from this email address" note on mail from anyone else. This list
   never leaves your device.
 - Documents you open from an email are downloaded to a temporary cache on your device so they can
   be viewed, and are deleted automatically when you close the document viewer, when you sign out, and the

@@ -1,12 +1,12 @@
 package com.granify.app.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -44,6 +45,8 @@ fun ConfirmationDialog(
 ) {
     // A dialog is its own window and starts from Android's text size alone, so carry over ours.
     val density = LocalDensity.current
+    // Not saved over a rotation: a question always opens at its first line, not partway down.
+    val scrollState = remember { ScrollState(initial = 0) }
     Dialog(onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalDensity provides density) {
             Surface(
@@ -52,7 +55,7 @@ fun ConfirmationDialog(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                    modifier = Modifier.verticalScroll(scrollState).padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(

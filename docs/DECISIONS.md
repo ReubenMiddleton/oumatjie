@@ -160,6 +160,20 @@ What "verified" actually means for this snapshot, so it doesn't need to be re-de
 
 ## Decisions
 
+### A new sender is a plain note, not a warning (2026-12-23)
+On the first day every sender is new, so every inbox card said **New sender**, in the same amber as a
+scam concern. People stop noticing warnings that are nearly always there, and that carries over to real
+warnings that look alike.
+- The inbox has no label. The message shows a grey note under the sender's address, which cannot be
+  dismissed: "This is the first email you have opened in Oumatjie from this email address."
+- Opening a link from that mail repeats the line. Every link, from any sender, still shows its full
+  address and asks first.
+- **Opened before never means safe.** The note goes once mail from that address has been opened, and
+  nothing takes its place: no "known" or "trusted" sign. Known senders must not relax any check.
+- Attachment cards are grey too. Amber is left for links, scam concerns and **Connect again**.
+
+This replaces the label and the banner text described in the next entry.
+
 ### Fixes from the first full run against real Gmail (2026-12-22)
 - **A sender is new until their mail has been opened**, not until it has been listed. One check for
   new mail used to clear every **New sender** warning, read or not. The warning now says "You have

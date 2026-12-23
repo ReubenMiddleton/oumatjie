@@ -174,8 +174,8 @@ fun ErrorScreen(message: String, onTryAgain: () -> Unit) {
  * card of a given tone stays in sync with the rest of the app if the palette in `Theme.kt` ever
  * changes — see docs/DESIGN_SYSTEM.md, "Shared components".
  *
- * - [Neutral]: routine, non-urgent information — a summary, a result the user asked for.
- * - [Highlight]: worth a second look, but calm rather than alarming — a new sender, an AI scam
+ * - [Neutral]: routine, non-urgent information — a summary, a document, a note on a new sender.
+ * - [Highlight]: worth a second look, but calm rather than alarming — a link, an AI scam
  *   check that found something (docs/PRODUCT_PRINCIPLES.md: "calm, factual warnings," never a
  *   red alert for something that isn't confirmed harmful).
  * - [Problem]: something genuinely failed or blocks the user from continuing.

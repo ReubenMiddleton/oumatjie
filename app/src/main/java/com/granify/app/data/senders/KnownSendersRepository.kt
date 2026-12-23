@@ -2,8 +2,10 @@ package com.granify.app.data.senders
 
 /**
  * A local, on-device record of senders whose mail the user has opened, so a message screen can
- * tell them "you have not opened mail from this address before" — modeled on
+ * tell them "this is the first email you have opened in Oumatjie from this email address" — modeled on
  * Microsoft Exchange's "First Contact Safety Tip" (see docs/ROADMAP.md's research findings).
+ *
+ * Being in this record never means a sender is safe, and nothing may treat it that way.
  *
  * Deliberately not AI, not a network call, and not scoped to the current inbox fetch alone —
  * addresses are remembered across app restarts and beyond whatever page of the inbox is

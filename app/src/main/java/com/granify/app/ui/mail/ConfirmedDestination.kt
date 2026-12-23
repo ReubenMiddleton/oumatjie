@@ -5,8 +5,14 @@ import android.content.Intent
 import android.net.Uri
 import com.granify.app.data.gmail.authoritativeHttpsUrl
 
-internal fun leaveMessageExplanation(destination: String): String =
-    "Oumatjie will leave this message and open this address:\n\n$destination"
+internal const val FIRST_CONTACT = "This is the first email you have opened in Oumatjie from this email address."
+
+/** Every link shows its full address. Mail from a new address adds a reminder, never replaces it. */
+internal fun leaveMessageExplanation(destination: String, isFirstContact: Boolean): String {
+    val explanation = "Oumatjie will leave this message and open this address:\n\n$destination"
+    if (!isFirstContact) return explanation
+    return "$explanation\n\n$FIRST_CONTACT Only open the link if you were expecting it."
+}
 
 internal const val LINK_COULD_NOT_BE_OPENED = "This link could not be opened on this device."
 

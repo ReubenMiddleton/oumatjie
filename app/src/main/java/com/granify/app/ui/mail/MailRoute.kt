@@ -137,7 +137,6 @@ fun MailRoute(
                         listState = inboxListState,
                         messages = state.inbox,
                         isWholeInbox = state.isWholeInbox,
-                        firstContactMessageIds = state.firstContactMessageIds,
                         categoryByMessageId = state.categoryByMessageId,
                         isRefreshing = state.isRefreshing,
                         refreshErrorMessage = state.refreshErrorMessage,
