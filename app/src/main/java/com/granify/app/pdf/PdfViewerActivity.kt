@@ -17,6 +17,8 @@ import androidx.lifecycle.lifecycleScope
 import com.granify.app.OumatjieApplication
 import com.granify.app.R
 import com.granify.app.data.attachments.AttachmentCache
+import com.granify.app.sharing.Outcome
+import com.granify.app.sharing.TaskCode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -31,13 +33,21 @@ class PdfViewerActivity :
     AppCompatActivity(R.layout.activity_pdf_viewer),
     PdfLoadCallback {
 
+    private val recorder get() = (application as OumatjieApplication).sharing.recorder
+
+    /** Set once this document's outcome is known, so a rotation does not count it twice. */
+    private var isRecorded = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isRecorded = savedInstanceState?.getBoolean(STATE_RECORDED) ?: false
 
         val documentUri = intent.documentUri()
         val gateKey = (application as OumatjieApplication).container.documentViewerGate.key
         val openedWithKey = intent.getStringExtra(EXTRA_GATE_KEY)
         if (documentUri == null || openedWithKey != gateKey.value) {
+            // Left over from an earlier session: nobody asked to open this now.
+            isRecorded = true
             finish()
             return
         }
@@ -66,7 +76,18 @@ class PdfViewerActivity :
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_RECORDED, isRecorded)
+    }
+
+    private fun recordOnce(outcome: Outcome) {
+        if (!isRecorded) recorder.ended(TaskCode.OPEN_DOCUMENT, outcome)
+        isRecorded = true
+    }
+
     override fun onPdfLoadResult(result: PdfLoadResult) {
+        recordOnce(if (result == PdfLoadResult.Success) Outcome.OK else Outcome.FAILED)
         findViewById<ProgressBar>(R.id.loading_indicator).visibility = View.GONE
         findViewById<View>(R.id.error_container).visibility = when (result) {
             PdfLoadResult.Success -> View.GONE
@@ -80,12 +101,14 @@ class PdfViewerActivity :
         // cached copy; OumatjieApplication also sweeps this on next launch as a backstop. Only
         // this document: Android may run this late, when the reader has already opened another.
         if (isFinishing) {
+            recordOnce(Outcome.ABANDONED)
             intent.documentUri()?.let { AttachmentCache.delete(applicationContext, it) }
         }
     }
 
     companion object {
         private const val PDF_FRAGMENT_TAG = "pdf_fragment"
+        private const val STATE_RECORDED = "is_recorded"
         private const val EXTRA_GATE_KEY = "gate_key"
         private const val EXTRA_DOCUMENT_TITLE = "document_title"
 

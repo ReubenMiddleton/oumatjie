@@ -87,6 +87,17 @@ To print the debug certificate fingerprint after Gradle is available:
 .\gradlew.bat signingReport
 ```
 
+### Problem reports (optional)
+
+A build offers problem reports only when all three of these are in `local.properties`, which is never
+committed. Without them the feature is invisible. `receiver/README.md` explains the other side.
+
+```properties
+oumatjie.report.url=https://...
+oumatjie.report.owner=First name, as she knows it
+oumatjie.report.contact=Full name, address and email
+```
+
 ## 4. Integration status
 
 Implemented against the real Gmail API and **run end-to-end on an emulator** (not just

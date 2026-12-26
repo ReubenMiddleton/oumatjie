@@ -1,0 +1,15 @@
+{
+  // The public receiver. See README.md before deploying.
+  "name": "oumatjie-reports",
+  "main": "src/ingest.js",
+  "send_metrics": false,
+  "compatibility_date": "2026-12-01",
+  "preview_urls": false,
+  // Request logs would hold the phone's internet address.
+  "observability": { "enabled": false },
+  "triggers": { "crons": ["17 * * * *"] },
+  "send_email": [{ "name": "EMAIL" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "oumatjie-reports", "database_id": "SET-WHEN-CREATED", "migrations_dir": "migrations" }
+  ]
+}

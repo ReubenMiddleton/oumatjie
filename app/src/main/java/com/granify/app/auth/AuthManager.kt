@@ -2,6 +2,7 @@ package com.granify.app.auth
 
 import android.app.PendingIntent
 import android.content.Intent
+import com.granify.app.sharing.Trouble
 
 /**
  * Requests Gmail access on the user's behalf. Implementations must never see or store the
@@ -43,5 +44,6 @@ sealed interface AuthorizeOutcome {
      * [isTemporary] is true when trying again later may work without the reader changing anything
      * (no connection, Play services busy), so the remembered account must be kept.
      */
-    data class Failed(val message: String, val isTemporary: Boolean = false) : AuthorizeOutcome
+    data class Failed(val message: String, val isTemporary: Boolean = false, val trouble: Trouble = Trouble.Unknown) :
+        AuthorizeOutcome
 }

@@ -66,3 +66,17 @@ jobs:
           name: unit-test-results
           path: "**/build/reports/tests/"
           retention-days: 14
+
+  # The problem report receiver (receiver/README.md). Tests only: nothing is deployed from here.
+  receiver:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: receiver
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm test

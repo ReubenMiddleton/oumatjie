@@ -18,6 +18,10 @@ import com.granify.app.data.categories.MailCategory
 import com.granify.app.data.isOpenablePdf
 import com.granify.app.data.senders.KnownSendersRepository
 import com.granify.app.session.MailSessionTicket
+import com.granify.app.sharing.NoRecorder
+import com.granify.app.sharing.Outcome
+import com.granify.app.sharing.Recorder
+import com.granify.app.sharing.TaskCode
 import com.granify.app.util.logSwallowedClassified
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -137,7 +141,7 @@ private fun errorMessageFor(failure: Throwable, fallback: String): String {
  * broken attachment) keeps its existing calm error copy and ordinary retry, so a temporary
  * failure never shows a reconnect prompt.
  */
-private fun Throwable.requestsReconnect(): Boolean = this is MailAuthException &&
+internal fun Throwable.requestsReconnect(): Boolean = this is MailAuthException &&
     authReason == MailAuthReason.RESOLUTION_REQUIRED
 
 private suspend fun KnownSendersRepository.loadedInbox(load: InboxLoad, shown: List<MailSummary>): LoadedInbox {
@@ -164,6 +168,7 @@ class MailViewModel(
      * reconstructed. Null for demo mail, which never touches Google.
      */
     private val session: MailSessionTicket? = null,
+    private val recorder: Recorder = NoRecorder,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MailUiState())
     val state: StateFlow<MailUiState> = _state.asStateFlow()
@@ -197,6 +202,11 @@ class MailViewModel(
     private var scamCheckJob: Job? = null
     private var summarizeJob: Job? = null
 
+    init {
+        // Runs when this screen's session is gone for good.
+        addCloseable { recorder.mailOpen(false) }
+    }
+
     /**
      * Called by the navigation layer the moment the mail session's identity changes (the
      * authoritative snapshot's ticket is no longer this ViewModel's ticket): stop every
@@ -214,15 +224,18 @@ class MailViewModel(
         summarizeJob?.cancel()
         // The ended session's mail must not outlive it, even in memory.
         _state.value = MailUiState()
+        recorder.mailOpen(false)
     }
 
     fun loadInbox() {
         inboxJob = viewModelScope.launch {
             if (!session.isLive()) return@launch
+            recorder.began(TaskCode.LOAD_INBOX)
             _state.update { it.copy(isLoading = true, isWholeInbox = false, errorMessage = null) }
             runCatching { repository.loadInbox(session) }
                 .onSuccess { load ->
                     if (!session.isLive()) return@onSuccess
+                    recorder.inboxLoaded(load)
                     if (load.isUnreadable) {
                         // Gmail listed messages but none could be read: a failure, not an empty inbox.
                         _state.update { it.copy(isLoading = false, errorMessage = LOAD_FAILED_MESSAGE) }
@@ -242,6 +255,7 @@ class MailViewModel(
                 }
                 .onFailureIgnoringCancellation { failure ->
                     if (!session.isLive()) return@onFailureIgnoringCancellation
+                    recorder.failed(TaskCode.LOAD_INBOX, failure)
                     if (failure.requestsReconnect()) {
                         // Google needs the reader, not a retry: no error replaces the screen,
                         // and the reconnect card explains what to do.
@@ -263,9 +277,11 @@ class MailViewModel(
         if (!current.hasLoadedInbox) return loadInbox()
         _state.update { it.copy(isRefreshing = true, refreshErrorMessage = null) }
         refreshJob = viewModelScope.launch {
+            recorder.began(TaskCode.LOAD_INBOX)
             runCatching { repository.loadInbox(session) }
                 .onSuccess { load ->
                     if (!session.isLive()) return@onSuccess
+                    recorder.inboxLoaded(load)
                     if (load.isUnreadable) {
                         _state.update {
                             it.copy(
@@ -287,6 +303,7 @@ class MailViewModel(
                 }
                 .onFailureIgnoringCancellation { failure ->
                     if (!session.isLive()) return@onFailureIgnoringCancellation
+                    recorder.failed(TaskCode.LOAD_INBOX, failure)
                     if (failure.requestsReconnect()) {
                         _state.update {
                             it.copy(isRefreshing = false, isWholeInbox = false, refreshErrorMessage = null)
@@ -311,6 +328,8 @@ class MailViewModel(
         if (_state.value.isRefreshing) return
         if (!session.isLive()) return
         messageJob?.cancel()
+        recorder.mailOpen(true)
+        recorder.began(TaskCode.OPEN_MESSAGE)
         messageJob = viewModelScope.launch {
             // Loading state only, not the full-screen errorMessage: a failure here should
             // leave the user on the inbox they already have, not blow it away (that field
@@ -319,6 +338,7 @@ class MailViewModel(
             runCatching { repository.loadMessage(id, session) }
                 .onSuccess { message ->
                     if (!session.isLive()) return@onSuccess
+                    recorder.ended(TaskCode.OPEN_MESSAGE, Outcome.OK)
                     _state.update {
                         it.copy(
                             isLoading = false,
@@ -332,6 +352,8 @@ class MailViewModel(
                 }
                 .onFailureIgnoringCancellation { failure ->
                     if (!session.isLive()) return@onFailureIgnoringCancellation
+                    recorder.failed(TaskCode.OPEN_MESSAGE, failure)
+                    recorder.mailOpen(false)
                     if (failure.requestsReconnect()) {
                         _state.update { it.copy(isLoading = false) }
                         _reconnectEvents.send(Unit)
@@ -346,6 +368,7 @@ class MailViewModel(
     fun finishMessage() {
         val message = _state.value.selectedMessage ?: return
         if (!session.isLive()) return
+        recorder.downloadLeft(_state.value)
         attachmentDownloadJob?.cancel()
         scamCheckJob?.cancel()
         summarizeJob?.cancel()
@@ -362,6 +385,7 @@ class MailViewModel(
                             },
                         ).withoutOpenMessage()
                     }
+                    recorder.mailOpen(false)
                 }
                 .onFailureIgnoringCancellation { failure ->
                     if (!session.isLive()) return@onFailureIgnoringCancellation
@@ -387,6 +411,7 @@ class MailViewModel(
     fun moveSelectedMessageToTrash() {
         val message = _state.value.selectedMessage ?: return
         if (!session.isLive()) return
+        recorder.downloadLeft(_state.value)
         attachmentDownloadJob?.cancel()
         scamCheckJob?.cancel()
         summarizeJob?.cancel()
@@ -401,6 +426,7 @@ class MailViewModel(
                             inbox = state.inbox.filterNot { it.id == message.summary.id },
                         ).withoutOpenMessage()
                     }
+                    recorder.mailOpen(false)
                     _snackbarMessages.send("Moved to Trash. You can get it back from Trash for 30 days.")
                 }
                 .onFailureIgnoringCancellation { failure ->
@@ -432,9 +458,11 @@ class MailViewModel(
         }
         // One document at a time: a second tap replaces the first download, so leaving the
         // message always cancels the only one there is.
+        recorder.downloadLeft(_state.value)
         attachmentDownloadJob?.cancel()
         attachmentDownloadJob = viewModelScope.launch {
             if (!session.isLive()) return@launch
+            recorder.began(TaskCode.OPEN_DOCUMENT)
             _state.update { it.copy(downloadingAttachmentId = attachment.id, errorMessage = null) }
             runCatching { attachmentDownloader.download(messageId, attachment, session) }
                 .onSuccess { uriString ->
@@ -456,6 +484,7 @@ class MailViewModel(
                         coroutineContext.isActive,
                     )
                     if (!session.isLive()) return@onFailureIgnoringCancellation
+                    recorder.failed(TaskCode.OPEN_DOCUMENT, failure)
                     if (failure.requestsReconnect()) {
                         _state.update { state ->
                             state.copy(downloadingAttachmentId = null, errorMessage = null)
@@ -511,6 +540,7 @@ class MailViewModel(
     }
 
     fun closeMessage() {
+        recorder.downloadLeft(_state.value)
         attachmentDownloadJob?.cancel()
         scamCheckJob?.cancel()
         summarizeJob?.cancel()
@@ -520,6 +550,7 @@ class MailViewModel(
                 downloadingAttachmentId = null,
             ).withoutOpenMessage()
         }
+        recorder.mailOpen(false)
     }
 
     companion object {
@@ -534,10 +565,11 @@ class MailViewModel(
             attachmentDownloader: AttachmentDownloader,
             knownSendersRepository: KnownSendersRepository,
             session: MailSessionTicket?,
+            recorder: Recorder,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                MailViewModel(repository, attachmentDownloader, knownSendersRepository, session) as T
+                MailViewModel(repository, attachmentDownloader, knownSendersRepository, session, recorder) as T
         }
     }
 }

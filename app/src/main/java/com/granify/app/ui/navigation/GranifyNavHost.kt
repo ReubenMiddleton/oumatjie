@@ -14,6 +14,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.granify.app.data.MailRepository
@@ -22,14 +23,18 @@ import com.granify.app.di.AppContainer
 import com.granify.app.session.SessionSnapshot
 import com.granify.app.session.SessionState
 import com.granify.app.session.SessionViewModel
+import com.granify.app.sharing.NoRecorder
+import com.granify.app.sharing.ScreenCode
+import com.granify.app.sharing.Sharing
 import com.granify.app.ui.mail.MailRoute
 import com.granify.app.ui.settings.SettingsScreen
+import com.granify.app.ui.sharing.SharingRoute
 import com.granify.app.ui.signin.CheckingYourMailScreen
 import com.granify.app.ui.signin.MailUnavailableScreen
 import com.granify.app.ui.signin.SignInScreen
 
 @Composable
-fun OumatjieNavHost(container: AppContainer, modifier: Modifier = Modifier) {
+fun OumatjieNavHost(container: AppContainer, sharing: Sharing, modifier: Modifier = Modifier) {
     val navController = rememberNavController()
     val sessionViewModel: SessionViewModel = viewModel(
         factory = SessionViewModel.factory(
@@ -37,9 +42,12 @@ fun OumatjieNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             container.gmailMailRepository,
             container.sessionRepository,
             container::onMailSessionEnded,
+            sharing.recorder,
         ),
     )
     val snapshot by sessionViewModel.snapshot.collectAsStateWithLifecycle()
+    val sharingState by sharing.state.collectAsStateWithLifecycle()
+    val shouldAskToShare = sharing.owner != null && !sharingState.isOn && !sharingState.hasBeenAsked
 
     ConsentLauncher(snapshot.auth, sessionViewModel)
 
@@ -61,10 +69,14 @@ fun OumatjieNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             route = Destinations.inboxPattern,
             arguments = listOf(navArgument(Destinations.INBOX_EPOCH_ARG) { type = NavType.IntType }),
         ) { entry ->
+            // An entry whose session ended or was replaced shows nothing and builds nothing;
+            // FollowSession is already moving the reader on.
+            val isCurrent = entry.route() == sessionHome(snapshot)
             when {
-                // An entry whose session ended or was replaced shows nothing and builds nothing;
-                // FollowSession is already moving the reader on.
-                entry.route() == sessionHome(snapshot) ->
+                // Once, after signing in for real and before the inbox: one question at a time.
+                isCurrent && snapshot.state is SessionState.SignedIn && shouldAskToShare ->
+                    SharingRoute(sharing, onClose = {})
+                isCurrent ->
                     MailRoute(
                         session = snapshot.ticket,
                         sessionViewModel = sessionViewModel,
@@ -75,6 +87,7 @@ fun OumatjieNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                         documentViewerGate = container.documentViewerGate,
                         demoAiProvider = container.demoAiProvider,
                         realAiProviderFor = container::anthropicAiProvider,
+                        recorder = if (snapshot.state is SessionState.SignedIn) sharing.recorder else NoRecorder,
                         onOpenSettings = { navController.navigate(Destinations.SETTINGS) { launchSingleTop = true } },
                     )
                 snapshot.state is SessionState.Restoring -> CheckingYourMailScreen()
@@ -85,14 +98,40 @@ fun OumatjieNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             SettingsScreen(
                 settingsRepository = container.settingsRepository,
                 session = snapshot.state,
+                sharing = sharing,
+                onStartSharing = { navController.navigate(Destinations.SHARING) { launchSingleTop = true } },
                 onSignOut = sessionViewModel::signOut,
                 // Names Settings, so a second tap while it fades out cannot close the inbox too.
                 onBack = { navController.popBackStack(Destinations.SETTINGS, inclusive = true) },
             )
         }
+
+        composable(Destinations.SHARING) {
+            SharingRoute(sharing, onClose = { navController.popBackStack(Destinations.SHARING, inclusive = true) })
+        }
     }
 
     FollowSession(snapshot, navController)
+    ReportScreen(snapshot.state, navController, sharing)
+}
+
+/** Keeps the name of the current screen at hand for a crash report. */
+@Composable
+private fun ReportScreen(state: SessionState, navController: NavHostController, sharing: Sharing) {
+    val entry by navController.currentBackStackEntryAsState()
+    val screen = screenCode(entry?.destination?.route, state)
+    LaunchedEffect(screen) { sharing.showing(screen) }
+}
+
+internal fun screenCode(route: String?, state: SessionState): ScreenCode? = when (route) {
+    Destinations.SETTINGS -> ScreenCode.SETTINGS
+    Destinations.inboxPattern -> if (state == SessionState.Restoring) ScreenCode.CHECKING else ScreenCode.INBOX
+    Destinations.SIGN_IN -> when (state) {
+        SessionState.Restoring, is SessionState.SignedIn -> ScreenCode.CHECKING
+        SessionState.Unavailable -> ScreenCode.UNAVAILABLE
+        SessionState.SignedOut, SessionState.Demo -> ScreenCode.SIGN_IN
+    }
+    else -> null
 }
 
 /**

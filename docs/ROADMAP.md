@@ -18,6 +18,13 @@ back is no longer under the status bar, and large text is no longer cut off in b
 - **Google access may expire weekly** while the Google Cloud project is in Testing. Its status has
   not been checked.
 
+## Problem reports and usability (2026-12-26)
+
+- **Built, not deployed**: the recorder, consent, receiver and alerts (see DECISIONS.md, "Problem reports").
+- **Later, not approved yet**: usability analytics, friction analysis and a full developer dashboard, then
+  comparisons between versions. The same rules hold: opt-in, no content, findings are hypotheses, and the
+  app never changes itself because of them.
+
 ## Implementation status (2026-08-25 update)
 
 The 2026-08-17 sessions below produced this document as a *design plan* — at that point nothing

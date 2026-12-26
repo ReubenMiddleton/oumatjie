@@ -11,6 +11,29 @@ way while building it, and what's still open. Newest entries at the top of each 
 - **Gap** — known-incomplete, deliberately deferred, or unverifiable in the current
   environment. Not a bug list — a "here's what 'done' doesn't cover yet" list.
 
+## Verification summary (2026-12-26, problem reports)
+
+Run on `emulator-5558` (Android 16) with the Gmail test account, AI off, against the receiver running on the
+same computer. 272 unit tests, 15 instrumented tests and 51 receiver tests pass; `detekt` and `ktlintCheck`
+are clean; debug and release builds succeed. The only crashes and freezes were the forced ones.
+
+- **Consent**: nothing is recorded before she agrees, even after a crash. The question comes once, before the
+  inbox; "No, thank you" and Back both mean no. All its screens can be read in full at Android's largest text.
+- **Reports arrive** about two seconds after reopening: a crash with its location, a crash with a message open
+  without it, a freeze, and an app that crashes before its first screen (with an urgent alert). A crash while
+  offline is kept and sent once there is a connection. Demo mode records nothing.
+- **Stopping and deleting** clear the phone and the receiver. A deletion asked for offline is done on reconnecting.
+- **Release build**: opens, reads mail and writes readable crash locations. It cannot send to the local receiver.
+- **Fixed**: saving a file twice failed on Windows, which broke 21 unit tests there. Android was not affected.
+- **How opening is counted**: coming back within five minutes of leaving is the same visit, even when Android
+  had closed the app in between.
+- **Launch time**: the work added before the first screen takes about 14 ms with sharing on and 12 ms with it
+  off (release build). Whole launches vary too much here to confirm the 20 ms target: medians were 1591 ms on
+  and 1528 ms off (release, 24 each), and 3599 ms and 3331 ms (debug, 10 each).
+- **Not proven**: the real Cloudflare receiver, its database, emails and sign-in; a release build sending a
+  report; the daily report being sent overnight; a phone that is really full; a physical phone or another
+  Android version; and TalkBack heard aloud on the new screens.
+
 ## Verification summary (2026-12-26, real Gmail)
 
 The first full run against real Gmail, with a dedicated test account on `emulator-5558` (Android 16),
@@ -178,6 +201,39 @@ What "verified" actually means for this snapshot, so it doesn't need to be re-de
 ---
 
 ## Decisions
+
+### Problem reports: opt-in, content-free, our own small recorder (2026-12-26)
+When something fails on her phone, the first user cannot be expected to notice, describe or report it.
+With her agreement, Oumatjie sends one short report for each day of use, and one at once after a problem.
+Approved scope: the recorder and the alerts. Usage analytics, friction analysis and the full dashboard
+are later milestones and are not built.
+
+- **Built from a closed list, not filtered.** Reports hold codes and counts from `sharing/ReportCodes.kt`
+  and nothing else. The receiver refuses any field it does not know (`receiver/src/schema.js`), and both sides
+  are tested on the same examples. There is no free text, so there is nothing to clean up afterwards.
+- **No analytics or crash SDK.** They collect more than this by default (device identifiers, addresses,
+  exception messages), and each one is another company with her data.
+- **Never the exception's message.** It can hold file names and addresses. The code location is left out
+  too when a message is open or the crash passed through mail code, and is then not even kept on the phone.
+  The cost: crashes while reading are hard to locate, and need reproducing.
+- **Off until she agrees and a setup code is entered**, asked once after the first real sign-in, with equal
+  buttons. Demo mode is never recorded. Stopping erases what is on the phone; "Stop and delete" also
+  deletes what was sent, and keeps trying until that is confirmed.
+- **Stopping works on a full phone**: it only moves and removes files. The key of a phone that stopped is
+  kept, so that its earlier reports can still be deleted later.
+- **A build without someone to send to offers nothing.** The address, name and contact come from
+  `local.properties`, so this public repository names nobody.
+- **It may not harm the app.** Work runs on one background thread with a short queue. Three faults in a row
+  switch the recorder off until the next version. The one exception is deliberate: after two failed
+  starts in a row, starting waits up to three seconds to get a report out, because nothing else could.
+- **Existing behaviour changed for it**: `AppContainer` is now created when first used, so a crash in it can
+  still be reported; WorkManager is started on first use instead of with the app; release builds are no longer
+  obfuscated (still shrunk), which keeps crash locations readable without storing a mapping. The code is public.
+- **Freezes come from Android's own record**, which exists from Android 11. Older phones report crashes only.
+- **Not a welfare check.** No report can mean a flat battery or a holiday. The alert and the page say so.
+
+South African law (POPIA) was looked at for this, because that is where the first user lives. It is not legal
+advice; see `NEEDS_YOUR_INPUT.md`.
 
 ### Losing access mid-session, tested with real Gmail (2026-12-23)
 Access was removed in the Google account while the inbox was open.

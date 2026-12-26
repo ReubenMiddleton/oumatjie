@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "kind": "problem",
+  "install": "0123456789abcdef0123456789abcdef",
+  "day": "2027-01-10",
+  "platform": "android",
+  "app": "0.1.0",
+  "os": 34,
+  "problem": "crash",
+  "repeats": 2,
+  "type": "java.lang.IllegalStateException",
+  "at": [
+    "androidx.compose.ui.node.LayoutNode.measure:120",
+    "com.granify.app.ui.settings.SettingsScreenKt.SettingsScreen$lambda$4:88"
+  ],
+  "screen": "settings",
+  "last_task": "load_inbox",
+  "message": "Could not open letter.pdf"
+}

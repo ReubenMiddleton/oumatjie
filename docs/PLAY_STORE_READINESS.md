@@ -20,14 +20,16 @@ the project owner can do, and what's still a real engineering gap. Cross-referen
   repository (`README.md`'s own instructions call this out explicitly) — Play Console's app
   content review checks for exactly this class of problem.
 - **Permissions are minimal and justified.** The manifest requests only `INTERNET`
-  (`AndroidManifest.xml`) — no location, contacts, storage, or other sensitive runtime
+  (`AndroidManifest.xml`); WorkManager, which sends problem reports, adds `WAKE_LOCK`,
+  `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE`, none of which ask the user
+  anything — no location, contacts, storage, or other sensitive runtime
   permission is requested by anything currently implemented, which keeps the Data Safety form
   (below) short and keeps the app out of Google's stricter review lanes for sensitive-permission
   apps.
 - **No ads, no third-party trackers.** Confirmed by reading `app/build.gradle.kts` and
-  `AndroidManifest.xml` directly — no ad SDK, no analytics SDK, no crash-reporting SDK exists in
-  this project. This simplifies both the Data Safety form and Google's separate ad-related policy
-  surface to "not applicable."
+  `AndroidManifest.xml` directly — no ad SDK, no analytics SDK, no third-party crash-reporting SDK
+  exists in this project. Google's ad-related policy surface is "not applicable." The optional problem
+  reports do have to be declared in the Data Safety form (below).
 
 ## Paperwork and account setup (the project owner's own accounts — can't be done from this repo)
 
@@ -63,6 +65,8 @@ the project owner can do, and what's still a real engineering gap. Cross-referen
   disclosure requirements to cover third-party AI integrations like this one, so this section is
   worth double-checking against Play Console's current form wording at submission time rather
   than assuming last year's category list still applies unchanged.
+  Builds with problem reports set up also collect crash logs and diagnostics, optionally, encrypted in
+  transit and deletable on request.
 - **Closed testing period.** New Play Developer accounts are generally required to run a closed
   test (Google's current requirement: at least 12 testers opted in continuously for at least 14
   days) before an app can go to production availability. Plan for this as real calendar time

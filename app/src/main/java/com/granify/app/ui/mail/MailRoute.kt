@@ -46,6 +46,7 @@ import com.granify.app.pdf.PdfViewerActivity
 import com.granify.app.session.MailSessionTicket
 import com.granify.app.session.ReconnectUiState
 import com.granify.app.session.SessionViewModel
+import com.granify.app.sharing.Recorder
 import com.granify.app.ui.components.ErrorScreen
 import com.granify.app.ui.components.InfoCardTone
 import com.granify.app.ui.components.LoadingScreen
@@ -65,6 +66,7 @@ fun MailRoute(
     documentViewerGate: DocumentViewerGate,
     demoAiProvider: AiProvider,
     realAiProviderFor: (apiKey: String) -> AiProvider,
+    recorder: Recorder,
     onOpenSettings: () -> Unit,
 ) {
     val viewModel: MailViewModel = viewModel(
@@ -73,6 +75,7 @@ fun MailRoute(
             attachmentDownloader,
             knownSendersRepository,
             session,
+            recorder,
         ),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()

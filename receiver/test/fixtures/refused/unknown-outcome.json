@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "kind": "daily",
+  "install": "0123456789abcdef0123456789abcdef",
+  "day": "2027-01-10",
+  "platform": "android",
+  "app": "0.1.0",
+  "os": 34,
+  "low_storage": true,
+  "health": {
+    "starts": 3,
+    "crashes": 0,
+    "freezes": 1,
+    "frozen_frames": 2,
+    "system_kills": 0,
+    "dropped": 0
+  },
+  "tasks": {
+    "load_inbox": {
+      "gran@example.com": 1
+    }
+  },
+  "google_status": {
+    "503": 1
+  }
+}

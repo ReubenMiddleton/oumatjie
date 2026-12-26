@@ -1,6 +1,6 @@
 # Oumatjie Privacy Policy
 
-**Last updated: August 24, 2026**
+**Last updated: December 26, 2026**
 
 This is the privacy policy for Oumatjie, an Android email app for reading Gmail. It's written in
 the same plain language the app itself uses — if a sentence here wouldn't make sense read aloud
@@ -10,13 +10,13 @@ publishing it or submitting it as part of a Google OAuth verification or Play Co
 
 ## The short version
 
-Oumatjie reads your Gmail so you can read it back, in a simpler screen. It does not have a
-server of its own — there is no Oumatjie company database your mail passes through. Your device
+Oumatjie reads your Gmail so you can read it back, in a simpler screen. Your mail never passes
+through a server of ours. Your device
 talks directly to Google's Gmail service, and, only if you turn the feature on yourself and add
 your own API key, directly to Anthropic (the company behind Claude) to check a message you've
-opened for scam signals or to summarize it. Oumatjie does not show ads, does not use analytics or
-tracking software, and does not sell or share your data with anyone for advertising or any other
-purpose.
+opened for scam signals or to summarize it. If you agree to it, Oumatjie also
+sends short problem reports that never contain anything from your mail. Oumatjie does not show ads,
+does not use advertising or tracking software, and does not sell your data.
 
 ## What Oumatjie can see
 
@@ -36,8 +36,7 @@ the messages in it.
 ## Where your data goes
 
 **Google.** Every request Oumatjie makes for your mail goes directly from your device to
-Google's Gmail API, using the sign-in described above. Oumatjie doesn't have a server that sees
-this traffic first — there's nothing to intercept, because there's nothing in between.
+Google's Gmail API, using the sign-in described above. No server of ours sees this traffic.
 
 **Anthropic — only if you turn this on.** Oumatjie can optionally check an open message for scam
 signals, or summarize it, using Anthropic's Claude AI. This is off by default and stays off
@@ -51,13 +50,28 @@ summaries use a clearly-labelled offline demo instead, and the scam check stays 
 handling of API traffic is governed by Anthropic's own commercial terms, not by a free-tier
 consumer product's terms; that's a deliberate choice explained further down.
 
-**Nobody else.** Oumatjie has no analytics software, no crash-reporting service, no advertising
-network, and no third-party tracking of any kind built into it. There is no list of "third
-parties we share data with" beyond the two named above, because there isn't a third one.
+**The person who looks after your Oumatjie — only if you agree.** Some versions of Oumatjie are set up
+so that one named person, such as a family member, can find and fix problems. If yours is, Oumatjie asks
+you once, and shares nothing unless you say yes and enter a setup code from that person.
+
+- *What is sent*: one short report for each day you use the app, and one straight away after a problem. It
+  holds the date, how often the app was opened, stopped or was slow, how often signing in, getting mail,
+  opening messages and opening documents worked, a short reason when they did not, the versions of
+  Oumatjie and Android, whether the phone is almost full, and a random number for your phone. After a crash
+  it also says where in the app's own code it happened, unless a message was open.
+- *What is never sent*: anything from your emails, who wrote to you, your documents, your address, your
+  password, or pictures of your screen.
+- *Where it goes*: to a database in the European Union run by Cloudflare, an American company, which may
+  handle it in other countries on the way. Alerts, which say only what kind of problem there was, go to that
+  person by email.
+- *How long*: reports are deleted after 90 days, and from backups within 7 more. The dates you agreed and
+  stopped are kept for one year after you stop.
+
+**Nobody else.** Oumatjie has no advertising network and no third-party analytics or tracking software.
 
 ## What Oumatjie stores, and where
 
-Everything Oumatjie stores lives on your device, not on a server:
+Apart from problem reports, if you agreed to them, everything Oumatjie stores lives on your device:
 
 - Your text size preference, whether AI features are turned on, and (if you've added one) your
   Anthropic API key — stored locally using Android's DataStore, never transmitted anywhere except
@@ -73,7 +87,10 @@ Everything Oumatjie stores lives on your device, not on a server:
   same account without asking you to sign in again. This is not your Google password or an access
   token, and it is deleted when you sign out.
 
-Oumatjie itself never sends any of this to a server, because Oumatjie doesn't have one.
+- If you agreed to problem reports: the counts for the current day, reports waiting to be sent (for at most
+  14 days), and the last one that was sent. They are erased when you stop sharing.
+
+None of this is sent to us, except the problem reports you agreed to.
 
 ## How we handle AI features responsibly
 
@@ -94,9 +111,12 @@ messages are being checked when they aren't.
 - **Revoke Oumatjie's access to your Google account** at any time from your Google Account's
   [connected apps & sites](https://myaccount.google.com/connections) settings. This immediately
   stops Oumatjie from being able to read your mail.
+- **Stop problem reports**, or stop and delete the ones already sent, in Settings at any time. The app works
+  the same without them. You may also ask that person to show you your reports or correct them.
 - **Delete everything Oumatjie has stored locally** by clearing the app's storage or uninstalling
-  it from Android's Settings → Apps. Because nothing is stored on a server, this removes
-  everything — there is no separate "delete my account" step to take anywhere else.
+  it from Android's Settings → Apps. If you shared problem reports, choose "Stop and
+  delete reports" first: removing the app cannot delete what was already sent, which otherwise goes after
+  90 days.
 
 ## Children's privacy
 
@@ -119,9 +139,10 @@ oumatjie.com.
 
 ---
 
-*Drafting note (remove before publishing): this policy was drafted from the app's actual,
+*Drafting note (remove before publishing): problem reports were added on 2026-12-26 from `sharing/` and
+`receiver/`, which are not deployed yet. The rest of this policy was drafted from the app's actual,
 verified behavior as of 2026-08-24 — the OAuth scopes requested (`auth/GmailScopes.kt`), the
-absence of any analytics/crash-reporting SDK (checked against `app/build.gradle.kts` and
+absence of any third-party analytics/crash-reporting SDK (checked against `app/build.gradle.kts` and
 `AndroidManifest.xml` directly), what's stored locally (`data/settings/`, `data/senders/`,
 `session/`), and the AI disclosure text already shown in-app (`ui/settings/SettingsScreen.kt`).
 It has not been reviewed by a lawyer. Before this is published at oumatjie.com or submitted as

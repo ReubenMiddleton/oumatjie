@@ -3,6 +3,9 @@ package com.granify.app.session
 import com.granify.app.auth.AuthManager
 import com.granify.app.auth.GOOGLE_TIMEOUT_MILLIS
 import com.granify.app.data.gmail.GmailMailRepository
+import com.granify.app.sharing.FailureReason
+import com.granify.app.sharing.Trouble
+import com.granify.app.sharing.troubleOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
@@ -17,7 +20,7 @@ internal sealed interface AccountCheck {
     data object TokenRejected : AccountCheck
 
     /** No answer: the connection dropped, or Google is having trouble. */
-    data object Unreachable : AccountCheck
+    data class Unreachable(val trouble: Trouble) : AccountCheck
 }
 
 /** Finds out which account a newly granted token really belongs to. */
@@ -31,7 +34,7 @@ internal class AccountLookup(private val authManager: AuthManager, private val g
         val email = lookup.getOrNull()
         val result = when {
             failure != null -> classify(failure)
-            email == null -> AccountCheck.Unreachable
+            email == null -> AccountCheck.Unreachable(Trouble(FailureReason.TIMEOUT))
             email.isEmpty() -> AccountCheck.Unusable
             else -> AccountCheck.Known(email)
         }
@@ -45,7 +48,7 @@ internal class AccountLookup(private val authManager: AuthManager, private val g
      */
     private fun classify(failure: Throwable): AccountCheck {
         val isRefusedToken = failure is HttpException && failure.code() == HTTP_UNAUTHORIZED
-        return if (isRefusedToken) AccountCheck.TokenRejected else AccountCheck.Unreachable
+        return if (isRefusedToken) AccountCheck.TokenRejected else AccountCheck.Unreachable(troubleOf(failure))
     }
 
     private companion object {

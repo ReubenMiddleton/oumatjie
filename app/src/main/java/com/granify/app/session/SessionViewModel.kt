@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.granify.app.auth.AuthManager
 import com.granify.app.data.gmail.GmailMailRepository
+import com.granify.app.sharing.NoRecorder
+import com.granify.app.sharing.Recorder
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -20,9 +22,10 @@ class SessionViewModel(
     gmailMailRepository: GmailMailRepository,
     sessionRepository: SessionRepository,
     onMailSessionEnded: () -> Unit = {},
+    private val recorder: Recorder = NoRecorder,
 ) : ViewModel() {
     private val ledger = SessionLedger(sessionRepository, onMailSessionEnded)
-    private val flow = AuthorizationFlow(authManager, gmailMailRepository, sessionRepository, ledger)
+    private val flow = AuthorizationFlow(authManager, gmailMailRepository, sessionRepository, ledger, recorder)
 
     val snapshot: StateFlow<SessionSnapshot> = ledger.snapshot
 
@@ -40,7 +43,9 @@ class SessionViewModel(
 
     /** Ignored once signed in: a late tap on the closing sign-in screen must not end the session. */
     fun enterDemo() {
-        if (snapshot.value.state !is SessionState.SignedIn) ledger.end(SessionState.Demo)
+        if (snapshot.value.state is SessionState.SignedIn) return
+        recorder.demo(true)
+        ledger.end(SessionState.Demo)
     }
 
     fun signInWithGoogle() {
@@ -98,11 +103,15 @@ class SessionViewModel(
         val state = snapshot.value.state
         val hadAccount = state != SessionState.Demo && state != SessionState.SignedOut
         ledger.end(SessionState.SignedOut)
+        recorder.demo(false)
         if (hadAccount) viewModelScope.launch { ledger.forget() }
     }
 
     /** The activity is gone for good: tickets held by anything still running must stop working. */
-    override fun onCleared() = ledger.end(SessionState.SignedOut)
+    override fun onCleared() {
+        ledger.end(SessionState.SignedOut)
+        recorder.demo(false)
+    }
 
     companion object {
         fun factory(
@@ -110,10 +119,11 @@ class SessionViewModel(
             gmailMailRepository: GmailMailRepository,
             sessionRepository: SessionRepository,
             onMailSessionEnded: () -> Unit,
+            recorder: Recorder,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                SessionViewModel(authManager, gmailMailRepository, sessionRepository, onMailSessionEnded) as T
+                SessionViewModel(authManager, gmailMailRepository, sessionRepository, onMailSessionEnded, recorder) as T
         }
     }
 }

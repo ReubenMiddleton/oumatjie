@@ -52,8 +52,9 @@ web view — a real, from-scratch native app.
 ## Current state, as of 2026-12-26
 
 The sign-in and session-reconnection work is finished on the branch `recovery/auth-session`. GitHub
-has it up to `807852f`; the fixes from real Gmail testing are newer and only local. `main` is still at
-`a9c5a07`, where the static checks fail; this branch fixes them. 216 unit tests, both static checks, and
+has it up to `f2adad2`, which finishes the real Gmail testing. Optional problem reports (see
+`docs/DECISIONS.md`) are newer and only local. `main` is still at
+`a9c5a07`, where the static checks fail; this branch fixes them. 272 unit tests, both static checks, and
 the debug and release builds pass.
 
 Start with two entries in [`docs/DECISIONS.md`](docs/DECISIONS.md): the 2026-12-26 verification

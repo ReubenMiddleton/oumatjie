@@ -15,9 +15,25 @@ stalling. Newest first within each section.
 
 ## Blocked
 
-### Push and merge of `recovery/auth-session` (2026-12-26)
-The branch is on GitHub up to `807852f`. The fixes from real Gmail testing are newer and only local.
-**To resolve**: say when to push them and open a pull request.
+### Turning on problem reports (2026-12-26)
+The app side and the receiver are built and tested on this computer only. Nothing is deployed, and a build
+without the settings below offers nothing.
+**To resolve**, in this order:
+1. A personal Cloudflare account (free plan), and a domain whose DNS is on it. Without the domain there are
+   no alert emails, only the page. Steps: `receiver/README.md`.
+2. The name, address and contact details to show her. The law expects them. They go in `local.properties`,
+   not in this repository.
+3. A short opinion from a South African lawyer on the consent text and on storing the reports abroad. Advised
+   before she uses it, essential before anyone outside the family does.
+   Ask them also: whether the exemption for purely personal or household activity (section 6) covers a family
+   release, whether you must register as an information officer (section 55), and which complaints address to
+   show. The Regulator's complaints page now points to its online portal and does not list the email address
+   that "More about this" gives.
+
+### Merge of `recovery/auth-session` (2026-12-26)
+The branch is on GitHub up to `f2adad2`, which finishes the real Gmail testing. Problem reports are newer and
+only local.
+**To resolve**: say when to push those, and when to open a pull request to `main`.
 
 ### OkHttp 4 → 5: your call whether to defer (Dependabot #9, still open — 2026-08-25)
 The other nine Dependabot PRs were tested and merged this session. This one was tested too and

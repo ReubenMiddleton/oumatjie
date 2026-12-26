@@ -7,6 +7,12 @@ import com.granify.app.auth.AuthorizeOutcome
 import com.granify.app.auth.SIGN_IN_UNFINISHED_MESSAGE
 import com.granify.app.auth.authorizeWithTimeout
 import com.granify.app.data.gmail.GmailMailRepository
+import com.granify.app.sharing.FailureReason
+import com.granify.app.sharing.NoRecorder
+import com.granify.app.sharing.Outcome
+import com.granify.app.sharing.Recorder
+import com.granify.app.sharing.TaskCode
+import com.granify.app.sharing.Trouble
 
 /**
  * Runs one authorization attempt from Google's answer to a verified session. Every step that
@@ -21,6 +27,7 @@ internal class AuthorizationFlow(
     gmailMailRepository: GmailMailRepository,
     private val sessionRepository: SessionRepository,
     private val ledger: SessionLedger,
+    private val recorder: Recorder = NoRecorder,
 ) {
     val consent = PendingConsent(ledger::owns)
 
@@ -42,6 +49,7 @@ internal class AuthorizationFlow(
 
     /** Always names the expected account, so Google can never fall back to the device default. */
     suspend fun authorize(attempt: AuthAttempt) {
+        recorder.began(attempt.purpose.task)
         val outcome = authManager.authorizeWithTimeout(GmailMailRepository.REQUIRED_SCOPES, attempt.expectedEmail)
         settle(outcome, attempt)
     }
@@ -57,20 +65,26 @@ internal class AuthorizationFlow(
     }
 
     /** The reader closed Google's screen, or it could not be opened. The session is untouched. */
-    fun abandon(attempt: AuthAttempt) = showFailure(attempt, SIGN_IN_UNFINISHED_MESSAGE)
+    fun abandon(attempt: AuthAttempt) {
+        recorder.ended(attempt.purpose.task, Outcome.CANCELLED)
+        showFailure(attempt, SIGN_IN_UNFINISHED_MESSAGE)
+    }
 
     private suspend fun settle(outcome: AuthorizeOutcome, attempt: AuthAttempt) {
         if (!ledger.owns(attempt)) return
         when (outcome) {
             is AuthorizeOutcome.Granted -> verify(outcome.accessToken, attempt)
             is AuthorizeOutcome.ResolutionRequired -> askReader(outcome.pendingIntent, attempt)
-            is AuthorizeOutcome.Failed -> when {
-                attempt.purpose != AuthPurpose.Restore -> showFailure(attempt, outcome.message)
-                outcome.isTemporary -> ledger.end(SessionState.Unavailable)
-                else -> {
-                    // Silent: the reader has not asked for anything yet.
-                    ledger.end(SessionState.SignedOut)
-                    ledger.forget()
+            is AuthorizeOutcome.Failed -> {
+                recorder.ended(attempt.purpose.task, Outcome.FAILED, outcome.trouble)
+                when {
+                    attempt.purpose != AuthPurpose.Restore -> showFailure(attempt, outcome.message)
+                    outcome.isTemporary -> ledger.end(SessionState.Unavailable)
+                    else -> {
+                        // Silent: the reader has not asked for anything yet.
+                        ledger.end(SessionState.SignedOut)
+                        ledger.forget()
+                    }
                 }
             }
         }
@@ -79,6 +93,7 @@ internal class AuthorizationFlow(
     private fun askReader(pendingIntent: PendingIntent, attempt: AuthAttempt) {
         if (attempt.purpose == AuthPurpose.Restore) {
             // Nothing opens on its own at startup. The account stays remembered.
+            recorder.ended(TaskCode.RESTORE, Outcome.NEEDS_GOOGLE)
             ledger.end(SessionState.SignedOut)
             return
         }
@@ -90,16 +105,19 @@ internal class AuthorizationFlow(
         val account = accounts.check(accessToken)
         when {
             !ledger.owns(attempt) -> Unit
-            account == AccountCheck.Unreachable -> onUnreachable(attempt)
+            account is AccountCheck.Unreachable -> onUnreachable(attempt, account.trouble)
             account == AccountCheck.TokenRejected -> onTokenRejected(attempt)
-            account is AccountCheck.Known && attempt.expectedEmail in listOf(null, account.email) ->
+            account is AccountCheck.Known && attempt.expectedEmail in listOf(null, account.email) -> {
+                recorder.ended(attempt.purpose.task, Outcome.OK)
                 if (attempt.purpose == AuthPurpose.Reconnect) {
                     // Same account: the session, its ticket and the open message are untouched.
                     ledger.update { it.copy(auth = SignInUiState(), reconnect = ReconnectUiState()) }
                 } else {
                     ledger.establish(attempt, account.email)
                 }
+            }
             else -> {
+                recorder.ended(attempt.purpose.task, Outcome.FAILED)
                 val message = when {
                     account !is AccountCheck.Known -> UNVERIFIED_SIGN_IN_MESSAGE
                     attempt.purpose == AuthPurpose.Reconnect -> DIFFERENT_ACCOUNT_MESSAGE
@@ -115,7 +133,8 @@ internal class AuthorizationFlow(
      * The account could not be confirmed, so no mail may be shown under this grant. That says
      * nothing against the remembered account, which is kept for the next try.
      */
-    private fun onUnreachable(attempt: AuthAttempt) {
+    private fun onUnreachable(attempt: AuthAttempt, trouble: Trouble) {
+        recorder.ended(attempt.purpose.task, Outcome.FAILED, trouble)
         if (attempt.purpose == AuthPurpose.SignIn) {
             showFailure(attempt, UNREACHABLE_SIGN_IN_MESSAGE)
         } else {
@@ -124,11 +143,19 @@ internal class AuthorizationFlow(
     }
 
     /** Says nothing about the account itself, so nothing is forgotten and an open session stays. */
-    private suspend fun onTokenRejected(attempt: AuthAttempt) = when {
-        attempt.purpose != AuthPurpose.Restore -> showFailure(attempt, UNVERIFIED_SIGN_IN_MESSAGE)
-        // The remembered token had gone stale. Ask once more; a second refusal needs the reader.
-        !attempt.isRetry -> authorize(attempt.copy(isRetry = true))
-        else -> ledger.end(SessionState.SignedOut, UNVERIFIED_SIGN_IN_MESSAGE)
+    private suspend fun onTokenRejected(attempt: AuthAttempt) {
+        val isRestore = attempt.purpose == AuthPurpose.Restore
+        if (isRestore && !attempt.isRetry) {
+            // The remembered token had gone stale. Ask once more; a second refusal needs the reader.
+            authorize(attempt.copy(isRetry = true))
+            return
+        }
+        recorder.ended(attempt.purpose.task, Outcome.FAILED, Trouble(FailureReason.GOOGLE, HTTP_UNAUTHORIZED))
+        if (isRestore) {
+            ledger.end(SessionState.SignedOut, UNVERIFIED_SIGN_IN_MESSAGE)
+        } else {
+            showFailure(attempt, UNVERIFIED_SIGN_IN_MESSAGE)
+        }
     }
 
     private fun showFailure(attempt: AuthAttempt, signInMessage: String) = ledger.update {
@@ -142,7 +169,15 @@ internal class AuthorizationFlow(
         }
     }
 
+    private val AuthPurpose.task: TaskCode
+        get() = when (this) {
+            AuthPurpose.Restore -> TaskCode.RESTORE
+            AuthPurpose.SignIn -> TaskCode.SIGN_IN
+            AuthPurpose.Reconnect -> TaskCode.RECONNECT
+        }
+
     private companion object {
+        const val HTTP_UNAUTHORIZED = 401
         const val RECONNECT_FAILED_MESSAGE =
             "We could not reconnect to Google. Check your internet connection, then tap Connect again."
         const val UNVERIFIED_SIGN_IN_MESSAGE =

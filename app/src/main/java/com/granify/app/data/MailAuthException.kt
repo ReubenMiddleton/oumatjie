@@ -1,5 +1,7 @@
 package com.granify.app.data
 
+import com.granify.app.sharing.Trouble
+
 /**
  * Why a mail call could not proceed against the user's Gmail account. Lets the UI layer tell
  * the two cases apart without knowing anything about the authorization layer's internals.
@@ -21,4 +23,9 @@ enum class MailAuthReason {
 }
 
 /** Thrown when Gmail access could not be confirmed; the message is safe to show as-is. */
-class MailAuthException(message: String, val authReason: MailAuthReason) : Exception(message)
+class MailAuthException(
+    message: String,
+    val authReason: MailAuthReason,
+    /** The same failure as a code, for problem reports. */
+    val trouble: Trouble = Trouble.Unknown,
+) : Exception(message)

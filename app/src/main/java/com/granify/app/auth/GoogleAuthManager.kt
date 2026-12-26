@@ -11,6 +11,8 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
+import com.granify.app.sharing.FailureReason
+import com.granify.app.sharing.Trouble
 import com.granify.app.util.logSwallowed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -86,8 +88,14 @@ class GoogleAuthManager(private val authorizationClient: AuthorizationClient) : 
         }
     }
 
-    private fun failed(e: Exception) =
-        AuthorizeOutcome.Failed(describe(e), isTemporary = !isDefinitiveAuthFailure((e as? ApiException)?.statusCode))
+    private fun failed(e: Exception): AuthorizeOutcome {
+        val status = (e as? ApiException)?.statusCode
+        return AuthorizeOutcome.Failed(
+            describe(e),
+            isTemporary = !isDefinitiveAuthFailure(status),
+            trouble = playServicesTrouble(status),
+        )
+    }
 
     // Never surfaces e.message: ApiException's messages are things like
     // "16: [16] Cancelled by user." — accurate for a developer, not for this audience.
@@ -106,6 +114,15 @@ class GoogleAuthManager(private val authorizationClient: AuthorizationClient) : 
         const val GOOGLE_ACCOUNT_TYPE = "com.google"
     }
 }
+
+/** [status] is Play services' own number. A few of them only mean there is no connection. */
+internal fun playServicesTrouble(status: Int?): Trouble = when (status) {
+    CommonStatusCodes.NETWORK_ERROR -> Trouble(FailureReason.OFFLINE)
+    CommonStatusCodes.TIMEOUT -> Trouble(FailureReason.TIMEOUT)
+    else -> Trouble(FailureReason.PLAY_SERVICES, status?.takeIf { it in PLAY_SERVICES_STATUSES })
+}
+
+private val PLAY_SERVICES_STATUSES = 1..99
 
 /**
  * True only for the statuses that say this account or app registration will not work by waiting.

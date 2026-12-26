@@ -6,6 +6,7 @@ import com.granify.app.session.SessionState
 object Destinations {
     const val SIGN_IN = "signin"
     const val SETTINGS = "settings"
+    const val SHARING = "sharing"
     const val INBOX_EPOCH_ARG = "sessionEpoch"
 
     /**

@@ -31,3 +31,8 @@
 # than risk a shrink-only crash in a library we can't easily patch ourselves.
 -keep class androidx.pdf.** { *; }
 -dontwarn androidx.pdf.**
+
+# The source is public, so hiding names gains nothing, and problem reports need to say where a crash
+# happened. Shrinking and optimizing stay on. See docs/DECISIONS.md, "Problem reports".
+-dontobfuscate
+-keepattributes SourceFile, LineNumberTable

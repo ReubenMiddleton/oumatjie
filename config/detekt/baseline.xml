@@ -14,7 +14,7 @@
     <ID>MagicNumber:PdfViewerActivity.kt$33</ID>
     <ID>MagicNumber:TextScale.kt$TextScale.EXTRA_LARGE$1.3f</ID>
     <ID>MagicNumber:TextScale.kt$TextScale.LARGE$1.15f</ID>
-    <ID>MatchingDeclarationName:GranifyApplication.kt$OumatjieApplication : Application</ID>
+    <ID>MatchingDeclarationName:GranifyApplication.kt$OumatjieApplication : ApplicationProvider</ID>
     <ID>MaxLineLength:CategoryAssignerTest.kt$CategoryAssignerTest$CategoryAssigner.assign(summary("Thanks for shopping with us", preview = "Here is your receipt for order #4821."))</ID>
     <ID>MaxLineLength:CategoryAssignerTest.kt$CategoryAssignerTest$assertEquals(StarterCategories.Bills, CategoryAssigner.assign(summary("Your account statement and order history")))</ID>
     <ID>MaxLineLength:MailScreens.kt$text = if (message.attachmentCount == 1) "Contains 1 document" else "Contains ${message.attachmentCount} documents"</ID>

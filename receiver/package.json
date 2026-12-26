@@ -1,0 +1,13 @@
+{
+  "name": "oumatjie-receiver",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "local": "node dev/local.mjs",
+    "deploy": "wrangler deploy -c wrangler.ingest.jsonc && wrangler deploy -c wrangler.dashboard.jsonc"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

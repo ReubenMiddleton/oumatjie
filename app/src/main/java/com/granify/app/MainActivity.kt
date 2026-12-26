@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.granify.app.ui.OumatjieApp
 
@@ -17,9 +19,14 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
-        val container = (application as OumatjieApplication).container
+        val app = application as OumatjieApplication
         setContent {
-            OumatjieApp(container = container)
+            OumatjieApp(container = app.container, sharing = app.sharing)
+            LaunchedEffect(Unit) {
+                // Two frames in, the first one has really been drawn.
+                repeat(2) { withFrameNanos {} }
+                app.sharing.onScreenDrawn()
+            }
         }
     }
 }

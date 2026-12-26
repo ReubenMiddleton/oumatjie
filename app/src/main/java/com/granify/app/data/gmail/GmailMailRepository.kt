@@ -126,7 +126,8 @@ class GmailMailRepository(private val api: GmailApiService, private val authMana
             is AuthorizeOutcome.Granted -> outcome.accessToken
             is AuthorizeOutcome.ResolutionRequired ->
                 throw MailAuthException("Please sign in again to continue.", MailAuthReason.RESOLUTION_REQUIRED)
-            is AuthorizeOutcome.Failed -> throw MailAuthException(outcome.message, MailAuthReason.AUTH_FAILED)
+            is AuthorizeOutcome.Failed ->
+                throw MailAuthException(outcome.message, MailAuthReason.AUTH_FAILED, outcome.trouble)
         }
     }
 

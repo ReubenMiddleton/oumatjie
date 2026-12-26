@@ -13,11 +13,12 @@ import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.granify.app.data.settings.TextScale
 import com.granify.app.di.AppContainer
+import com.granify.app.sharing.Sharing
 import com.granify.app.ui.navigation.OumatjieNavHost
 import com.granify.app.ui.theme.OumatjieTheme
 
 @Composable
-fun OumatjieApp(container: AppContainer) {
+fun OumatjieApp(container: AppContainer, sharing: Sharing) {
     val textScale by container.settingsRepository.textScale
         .collectAsStateWithLifecycle(initialValue = TextScale.STANDARD)
 
@@ -34,7 +35,7 @@ fun OumatjieApp(container: AppContainer) {
             // Android draws apps behind the status and navigation bars and ignores taps there, so
             // every screen is kept clear of them (and of the camera cutout and keyboard) here.
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                OumatjieNavHost(container = container, modifier = Modifier.safeDrawingPadding())
+                OumatjieNavHost(container, sharing, Modifier.safeDrawingPadding())
             }
         }
     }

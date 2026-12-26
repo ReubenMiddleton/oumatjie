@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "kind": "problem",
+  "install": "0123456789abcdef0123456789abcdef",
+  "day": "2027-01-10",
+  "platform": "android",
+  "app": "0.1.0",
+  "os": 34,
+  "problem": "crash",
+  "repeats": 2,
+  "type": "java.lang.IllegalStateException",
+  "at": [
+    "com.granify.app.Letter.open:0",
+    "com.granify.app.Letter.open:1",
+    "com.granify.app.Letter.open:2",
+    "com.granify.app.Letter.open:3",
+    "com.granify.app.Letter.open:4",
+    "com.granify.app.Letter.open:5",
+    "com.granify.app.Letter.open:6",
+    "com.granify.app.Letter.open:7",
+    "com.granify.app.Letter.open:8"
+  ],
+  "screen": "settings",
+  "last_task": "load_inbox"
+}

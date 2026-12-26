@@ -27,16 +27,20 @@ import com.granify.app.BuildConfig
 import com.granify.app.data.settings.SettingsRepository
 import com.granify.app.data.settings.TextScale
 import com.granify.app.session.SessionState
+import com.granify.app.sharing.Sharing
 import com.granify.app.ui.components.ConfirmationDialog
 import com.granify.app.ui.components.OumatjieButton
 import com.granify.app.ui.components.OumatjieSecondaryButton
 import com.granify.app.ui.components.OumatjieTertiaryButton
+import com.granify.app.ui.sharing.SharingSettings
 
 @Composable
 fun SettingsScreen(
     settingsRepository: SettingsRepository,
     /** Only described here; signing out is [onSignOut]'s job. */
     session: SessionState,
+    sharing: Sharing,
+    onStartSharing: () -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -164,6 +168,14 @@ fun SettingsScreen(
                             "copy afterwards.",
                         style = MaterialTheme.typography.bodyLarge,
                     )
+                }
+            }
+
+            sharing.owner?.takeIf { session !is SessionState.Demo }?.let { owner ->
+                item {
+                    SettingsSection(title = "Problem reports") {
+                        SharingSettings(sharing, owner, onStartSharing)
+                    }
                 }
             }
 

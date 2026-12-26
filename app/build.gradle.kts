@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -33,6 +35,18 @@ ktlint {
     }
 }
 
+// Who receives problem reports. Kept out of this public repository: set these in local.properties
+// (docs/SETUP.md). Without all three, the app never offers to share anything.
+val reportSettings = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+}
+
+/** The setting as a Java string literal. */
+fun reportSetting(name: String): String {
+    val value = (providers.gradleProperty(name).orNull ?: reportSettings.getProperty(name)).orEmpty()
+    return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+}
+
 android {
     // namespace intentionally stays com.granify.app: it's the Kotlin package used for R-class
     // generation and manifest class resolution, and changing it would require moving every
@@ -52,6 +66,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+
+        buildConfigField("String", "REPORT_URL", reportSetting("oumatjie.report.url"))
+        buildConfigField("String", "REPORT_OWNER", reportSetting("oumatjie.report.owner"))
+        buildConfigField("String", "REPORT_CONTACT", reportSetting("oumatjie.report.contact"))
     }
 
     buildTypes {
@@ -78,6 +96,9 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+
+    // Example reports that the app and the receiver are both tested against.
+    sourceSets.getByName("test").resources.directories.add("../receiver/test/fixtures")
 
     testOptions {
         unitTests {
@@ -110,6 +131,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.navigation:navigation-compose:2.9.8")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
+
+    // Sends problem reports in the background, once there is a connection. See docs/DECISIONS.md,
+    // "Problem reports".
+    implementation("androidx.work:work-runtime:2.11.2")
 
     // Fragment hosting and Material XML theme for the PDF viewer screen, which is a
     // classic View/Fragment activity rather than Compose. AppCompatActivity is required

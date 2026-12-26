@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "kind": "daily",
+  "install": "0123456789abcdef0123456789abcdef",
+  "day": "2027-01-10",
+  "platform": "android",
+  "app": "0.1.0",
+  "os": 34,
+  "low_storage": true,
+  "health": {
+    "starts": -1,
+    "crashes": 0,
+    "freezes": 1,
+    "frozen_frames": 2,
+    "system_kills": 0,
+    "dropped": 0
+  },
+  "tasks": {
+    "restore": {
+      "ok": 2,
+      "failed": {
+        "offline": 1
+      }
+    },
+    "load_inbox": {
+      "ok": 4,
+      "incomplete": {
+        "google": 1
+      }
+    },
+    "open_message": {
+      "abandoned": 1
+    }
+  },
+  "google_status": {
+    "503": 1
+  }
+}
