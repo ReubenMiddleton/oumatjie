@@ -15,11 +15,9 @@ stalling. Newest first within each section.
 
 ## Blocked
 
-### Push and live Gmail testing of the sign-in recovery (2026-12-22)
-The finished work belongs on the local branch `recovery/auth-session`, on top of its checkpoint
-commit. Demo-only testing on `emulator-5558` is approved once it is applied and verified locally.
-**To resolve**: say when to push and open a pull request, and when to start real Gmail tests with
-the dedicated test account.
+### Push and merge of `recovery/auth-session` (2026-12-26)
+The branch is on GitHub up to `807852f`. The fixes from real Gmail testing are newer and only local.
+**To resolve**: say when to push them and open a pull request.
 
 ### OkHttp 4 → 5: your call whether to defer (Dependabot #9, still open — 2026-08-25)
 The other nine Dependabot PRs were tested and merged this session. This one was tested too and
@@ -60,10 +58,9 @@ Calendar-aware reading, AI-flagged notifications, categorization, and the chat p
 fully blocked/unbuilt, not just waiting on a key.
 
 ### Google Cloud project for real Gmail access
-**Update 2026-12-22**: the owner reports that a development Google Cloud project and a dedicated
-Gmail test account now exist. Neither has been checked against `docs/SETUP.md` §3 yet, so the
-consent screen, test users and Android OAuth client still need confirming. The rest of this entry
-is the original note.
+**Update 2026-12-26**: a development Google Cloud project and a dedicated Gmail test account exist, and
+sign-in and Gmail work with them. **Still open**: the project's publishing status. While it is in
+Testing, Google may end access after a week. The rest of this entry is the original note.
 
 No Google Cloud project, OAuth consent screen, or registered Android OAuth client exists yet
 (`docs/SETUP.md` §3). Nothing Gmail-shaped can be exercised against a real inbox until this

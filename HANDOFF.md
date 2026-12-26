@@ -49,22 +49,22 @@ web view — a real, from-scratch native app.
    access this project hasn't had until now. Has a domain warning worth reading before installing
    anything (`graphify.net` ≠ the real project).
 
-## Current state, as of 2026-12-22
+## Current state, as of 2026-12-26
 
-The sign-in and session-reconnection work is finished on the local branch `recovery/auth-session`
-and is not pushed. `main` is still at `a9c5a07`, where the static checks fail; this branch fixes
-them. 216 unit tests, both static checks, and the debug and release builds pass.
+The sign-in and session-reconnection work is finished on the branch `recovery/auth-session`. GitHub
+has it up to `807852f`; the fixes from real Gmail testing are newer and only local. `main` is still at
+`a9c5a07`, where the static checks fail; this branch fixes them. 216 unit tests, both static checks, and
+the debug and release builds pass.
 
-Start with two entries in [`docs/DECISIONS.md`](docs/DECISIONS.md): the 2026-12-22 verification
+Start with two entries in [`docs/DECISIONS.md`](docs/DECISIONS.md): the 2026-12-26 verification
 summary, which says what is **not** proven yet, and "Sign-in ownership, unverified accounts and
 mail that did not load".
 
-A demo-only pass on `emulator-5558` then found display problems. Those and the unreadable-message
-blocker are covered by the newest entries in `docs/DECISIONS.md`. What still blocks the family
-release is in `docs/ROADMAP.md`.
+Real Gmail testing on `emulator-5558` passed. What it found, and how that was fixed, is in the newest
+entries in `docs/DECISIONS.md`. What still blocks the family release is in `docs/ROADMAP.md`.
 
-Pushing, and any test that uses Google sign-in or real Gmail, still need the owner's go-ahead. AI features stay
-off and the OkHttp upgrade stays deferred until Gmail works for real.
+Pushing and merging need the owner's go-ahead. AI features stay off. The OkHttp upgrade was waiting for
+Gmail to work for real, so it can be decided now.
 
 ## Earlier state, as of 2026-08-25 (five sessions total)
 

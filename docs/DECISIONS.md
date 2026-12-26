@@ -11,6 +11,25 @@ way while building it, and what's still open. Newest entries at the top of each 
 - **Gap** — known-incomplete, deliberately deferred, or unverifiable in the current
   environment. Not a bug list — a "here's what 'done' doesn't cover yet" list.
 
+## Verification summary (2026-12-26, real Gmail)
+
+The first full run against real Gmail, with a dedicated test account on `emulator-5558` (Android 16),
+debug build, AI off. 216 unit tests and 15 instrumented tests pass. No crashes or ANRs.
+
+- **Works**: sign-in, inbox, reading, links, PDFs, checking for new mail, **Done reading** and **Move to
+  Trash**, offline use and recovery, app and emulator restarts, Android closing the app, sign-out (no mail
+  or documents left behind), and staying signed in for three days.
+- **Access removed in the Google account, three times**: **Connect again** appears on the first failed
+  action (the first time it took a second tap, since fixed), Google's screen can be cancelled, and approving
+  returns to the same inbox or email. Interrupted actions, including opening a PDF, are not repeated on
+  their own.
+- **Known and small**: when **Done reading** or **Move to Trash** fails, the email stays open but jumps to
+  its top, because the loading screen briefly replaces it.
+- **Not proven**: anything on a physical phone or an Android version other than 16, running the release
+  build (it has only been assembled), TalkBack heard aloud on these screens, and how it goes when Google
+  ends access by itself. After one approval the open email was at its top instead of where it had been
+  left. Android logged a touch just after it, and nothing else tried could move it.
+
 ## Verification summary (2026-12-22, demo pass and family release blockers)
 
 - 206 unit tests and 15 instrumented tests pass; `detekt` and `ktlintCheck` are clean with both

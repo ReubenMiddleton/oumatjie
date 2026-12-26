@@ -5,13 +5,13 @@ is strategic: a retrospective on the project so far, the design for where it's h
 (the AI assistant, in particular), and the research behind both. Read HANDOFF.md first if
 you're picking this project up cold — it points here for the parts that matter most.
 
-## Family release blockers (2026-12-22)
+## Family release blockers (2026-12-26)
 
 Fixed on 2026-12-22 (see DECISIONS.md): one unreadable message no longer keeps new mail out, the way
 back is no longer under the status bar, and large text is no longer cut off in buttons or dialogs.
 
-- **No full run against real Gmail**, and no emulator pass over sign-in, reconnecting, or Android
-  closing the app during sign-in.
+- **No run on a real phone**, and the release build has only been assembled. Real Gmail passed on the
+  emulator on 2026-12-26 (see DECISIONS.md).
 - **A black screen was seen once** on the emulator and never again; its cause is unknown. Watch for it
   on a real phone.
 - **No release signing key.**
@@ -55,7 +55,7 @@ they always described finished work.
   AI_ASSISTANT.md's own status header for feature-by-feature detail.
 - **Session persistence** — done (see the retrospective entry immediately below, and
   DECISIONS.md). Sign-in ownership, reconnection and offline start were completed on 2026-12-22,
-  verified by unit tests and builds only; the emulator pass and the first full real Gmail test are next.
+  and passed on the emulator against real Gmail on 2026-12-26.
 - **Rebrand to Oumatjie** — done (second 2026-08-24 session). See DECISIONS.md's rename entry.
 - **Design system documentation** — done (second 2026-08-24 session): `docs/DESIGN_SYSTEM.md`.
 - **Splash screen** — done (second 2026-08-24 session). See DECISIONS.md.
