@@ -257,6 +257,33 @@ class GmailMailRepositoryTest {
     }
 
     @Test
+    fun refusedToken_whenAccessWasRemoved_asksTheReaderAtOnce() = runTest {
+        val api = FakeGmailApiService(messages = mutableMapOf("msg-1" to sampleMessage))
+        val authManager = FakeAuthManager(AuthorizeOutcome.Granted("test-token"))
+        authManager.outcomeAfterDiscard = AuthorizeOutcome.ResolutionRequired(fakePendingIntent())
+        val repository = GmailMailRepository(api, authManager)
+        api.onList = { throw httpFailure(401) }
+
+        val failure = runCatching { repository.loadInbox(session = ticket()) }.exceptionOrNull()
+
+        assertEquals(MailAuthReason.RESOLUTION_REQUIRED, (failure as MailAuthException).authReason)
+        assertEquals(1, api.listMessagesCalls)
+    }
+
+    @Test
+    fun refusedToken_whileFetchingMessages_isNotMistakenForUnreadableMail() = runTest {
+        val api = FakeGmailApiService(messages = mutableMapOf("msg-1" to sampleMessage))
+        val authManager = FakeAuthManager(AuthorizeOutcome.Granted("test-token"))
+        val repository = GmailMailRepository(api, authManager)
+        api.onGet = { throw httpFailure(401) }
+
+        val failure = runCatching { repository.loadInbox(session = ticket()) }.exceptionOrNull()
+
+        assertTrue(failure is HttpException)
+        assertEquals(listOf("test-token"), authManager.discardedTokens)
+    }
+
+    @Test
     fun otherFailures_keepTheToken() = runTest {
         val api = FakeGmailApiService(messages = mutableMapOf("msg-1" to sampleMessage))
         val authManager = FakeAuthManager(AuthorizeOutcome.Granted("test-token"))
@@ -297,6 +324,7 @@ class GmailMailRepositoryTest {
         var getMessageCalls = 0
             private set
         var onList: () -> Unit = {}
+        var onGet: () -> Unit = {}
         var listMessagesCalls = 0
             private set
 
@@ -311,6 +339,7 @@ class GmailMailRepositoryTest {
 
         override suspend fun getMessage(token: String, id: String, format: String): GmailMessage {
             getMessageCalls++
+            onGet()
             if (id in failingIds) error("Simulated fetch failure for $id")
             return messages.getValue(id)
         }
@@ -329,7 +358,7 @@ class GmailMailRepositoryTest {
         }
     }
 
-    private class FakeAuthManager(val outcome: AuthorizeOutcome) : AuthManager {
+    private class FakeAuthManager(var outcome: AuthorizeOutcome) : AuthManager {
         var authorizeCallCount = 0
             private set
         val authorizedAccounts = mutableListOf<String?>()
@@ -346,8 +375,12 @@ class GmailMailRepositoryTest {
 
         val discardedTokens = mutableListOf<String>()
 
+        /** Google's answer once a refused token is gone. */
+        var outcomeAfterDiscard: AuthorizeOutcome? = null
+
         override suspend fun discardToken(accessToken: String) {
             discardedTokens += accessToken
+            outcomeAfterDiscard?.let { outcome = it }
         }
 
         override fun resolveAuthorizationResult(data: Intent?): AuthorizeOutcome = outcome

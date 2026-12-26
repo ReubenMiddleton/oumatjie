@@ -160,6 +160,16 @@ What "verified" actually means for this snapshot, so it doesn't need to be re-de
 
 ## Decisions
 
+### Losing access mid-session, tested with real Gmail (2026-12-23)
+Access was removed in the Google account while the inbox was open.
+- **Connect again appears on the first try.** Gmail refuses the old token before Google knows the reader
+  is needed, so a refused token is now discarded and Google asked again at once. The refused request is
+  still never repeated.
+- **The card scrolls** when it is taller than the screen, which happens at the largest text.
+- **A tap that cannot work while the card is showing says so**, instead of doing nothing visible.
+- **An unfinished sign-in mentions the internet connection.** Google's screen closes the same way
+  offline as when the reader cancels it, so Oumatjie cannot tell which one happened.
+
 ### A new sender is a plain note, not a warning (2026-12-23)
 On the first day every sender is new, so every inbox card said **New sender**, in the same amber as a
 scam concern. People stop noticing warnings that are nearly always there, and that carries over to real

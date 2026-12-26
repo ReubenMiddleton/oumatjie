@@ -93,8 +93,7 @@ class GoogleAuthManager(private val authorizationClient: AuthorizationClient) : 
     // "16: [16] Cancelled by user." — accurate for a developer, not for this audience.
     private fun describe(e: Exception): String {
         if (e is ApiException && e.statusCode == CommonStatusCodes.CANCELED) {
-            return "You closed the Google sign-in screen before finishing. " +
-                "Tap Continue with Google whenever you're ready to try again."
+            return SIGN_IN_UNFINISHED_MESSAGE
         }
         return "Google could not be reached just now. Please try again."
     }

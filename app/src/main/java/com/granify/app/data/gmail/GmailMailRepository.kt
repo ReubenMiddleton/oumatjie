@@ -58,8 +58,10 @@ class GmailMailRepository(private val api: GmailApiService, private val authMana
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        // A refused token is not about this one message: withAuthorization has to see it.
+        if (e.isRefusedToken()) throw e
         // Dropping the message is deliberate (see the comment above). Keeping the cause in debug
-        // builds matters here: if every fetch fails — an expired token, a wrong scope — the
+        // builds matters here: if every fetch fails — a wrong scope, for one — the
         // caller only learns that the page is incomplete, not why. See DebugLog.
         logSwallowed(LOG_TAG, "could not fetch one message; dropping it from the inbox", e)
         null
@@ -93,18 +95,23 @@ class GmailMailRepository(private val api: GmailApiService, private val authMana
 
     /**
      * Runs one Gmail request with [session]'s own token. If Gmail refuses that token it is
-     * discarded, so the reader's next try gets a fresh answer from Google instead of the same
-     * refusal. The request itself is never repeated here.
+     * discarded and Google is asked again, so that access the reader has to confirm is reported at
+     * once and their next try does not meet the same refusal. The request itself is never repeated.
      */
     suspend fun <T> withAuthorization(session: MailSessionTicket?, request: suspend (token: String) -> T): T {
         val token = authorizeFor(requireNotNull(session) { NO_TICKET })
         try {
             return request("Bearer $token")
         } catch (e: HttpException) {
-            if (e.code() == HTTP_UNAUTHORIZED) authManager.discardToken(token)
+            if (e.isRefusedToken()) {
+                authManager.discardToken(token)
+                authorizeFor(session)
+            }
             throw e
         }
     }
+
+    private fun Exception.isRefusedToken() = this is HttpException && code() == HTTP_UNAUTHORIZED
 
     /**
      * The token for one request of [ticket]'s session, for exactly that session's

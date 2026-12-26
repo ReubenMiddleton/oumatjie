@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -172,6 +174,12 @@ private fun ReadableSnackbarHost(hostState: SnackbarHostState) {
     }
 }
 
+/** Replaces the message on screen instead of waiting behind it. */
+private suspend fun SnackbarHostState.showNow(message: String) {
+    currentSnackbarData?.dismiss()
+    showSnackbar(message, actionLabel = "OK", duration = SnackbarDuration.Long)
+}
+
 /** Connects this screen's one-off events to the session, the PDF viewer and the snackbar. */
 @Composable
 private fun MailRouteEffects(
@@ -206,13 +214,19 @@ private fun MailRouteEffects(
         }
     }
     LaunchedEffect(viewModel) {
-        // A new message replaces the one on screen instead of waiting behind it.
         viewModel.snackbarMessages.collectLatest { message ->
-            snackbarHostState.showSnackbar(message, actionLabel = "OK", duration = SnackbarDuration.Long)
+            snackbarHostState.showNow(message)
         }
     }
     LaunchedEffect(viewModel) {
-        viewModel.reconnectEvents.collect { sessionViewModel.onReauthNeeded(session) }
+        viewModel.reconnectEvents.collectLatest {
+            val card = sessionViewModel.snapshot.value.reconnect
+            sessionViewModel.onReauthNeeded(session)
+            // With the card already up, nothing else on screen would answer this tap.
+            if (card.isNeeded && !card.isConnecting) {
+                snackbarHostState.showNow("Tap Connect again at the top, then try this once more.")
+            }
+        }
     }
 }
 
@@ -222,10 +236,16 @@ private fun MailRouteEffects(
  */
 @Composable
 private fun ReconnectCard(state: ReconnectUiState, onConnectAgain: () -> Unit) {
+    val scrollState = rememberScrollState()
+    // A new answer starts at its first line, wherever the reader had scrolled to.
+    LaunchedEffect(state) { scrollState.scrollTo(0) }
     OumatjieInfoCard(
         tone = InfoCardTone.Highlight,
         contentSpacing = 12.dp,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+        // At the largest text the card can be taller than the screen, so its button must scroll into reach.
+        modifier = Modifier
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp)
+            .verticalScroll(scrollState),
     ) {
         Text(
             text = state.message ?: "Google needs to reconnect so you can continue reading your emails.",

@@ -406,7 +406,7 @@ class MailViewModel(
                 .onFailureIgnoringCancellation { failure ->
                     if (!session.isLive()) return@onFailureIgnoringCancellation
                     if (failure.requestsReconnect()) {
-                        // Nothing was moved to Trash (the call never reached Gmail) and the
+                        // Nothing was moved to Trash (Gmail did not accept the call) and the
                         // move is never replayed — it happens again only on a new tap.
                         _state.update { state ->
                             state.copy(isLoading = false, errorMessage = null)

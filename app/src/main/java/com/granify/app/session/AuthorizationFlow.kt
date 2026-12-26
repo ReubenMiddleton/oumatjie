@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import com.granify.app.auth.AuthManager
 import com.granify.app.auth.AuthorizeOutcome
+import com.granify.app.auth.SIGN_IN_UNFINISHED_MESSAGE
 import com.granify.app.auth.authorizeWithTimeout
 import com.granify.app.data.gmail.GmailMailRepository
 
@@ -56,7 +57,7 @@ internal class AuthorizationFlow(
     }
 
     /** The reader closed Google's screen, or it could not be opened. The session is untouched. */
-    fun abandon(attempt: AuthAttempt) = showFailure(attempt, CONSENT_UNFINISHED_MESSAGE)
+    fun abandon(attempt: AuthAttempt) = showFailure(attempt, SIGN_IN_UNFINISHED_MESSAGE)
 
     private suspend fun settle(outcome: AuthorizeOutcome, attempt: AuthAttempt) {
         if (!ledger.owns(attempt)) return
@@ -116,7 +117,7 @@ internal class AuthorizationFlow(
      */
     private fun onUnreachable(attempt: AuthAttempt) {
         if (attempt.purpose == AuthPurpose.SignIn) {
-            showFailure(attempt, UNVERIFIED_SIGN_IN_MESSAGE)
+            showFailure(attempt, UNREACHABLE_SIGN_IN_MESSAGE)
         } else {
             ledger.end(SessionState.Unavailable)
         }
@@ -143,13 +144,13 @@ internal class AuthorizationFlow(
 
     private companion object {
         const val RECONNECT_FAILED_MESSAGE =
-            "We could not reconnect to Google. Tap Connect again whenever you're ready to try again."
-        const val CONSENT_UNFINISHED_MESSAGE =
-            "Signing in with Google was not finished. " +
-                "Tap Continue with Google whenever you're ready to try again."
+            "We could not reconnect to Google. Check your internet connection, then tap Connect again."
         const val UNVERIFIED_SIGN_IN_MESSAGE =
             "Oumatjie could not confirm which Google account signed in, so it did not finish " +
                 "signing you in. Please try again."
+        const val UNREACHABLE_SIGN_IN_MESSAGE =
+            "Oumatjie could not reach Gmail, so it did not finish signing you in. " +
+                "Check your internet connection, then tap Continue with Google to try again."
         const val ACCOUNT_CHANGED_MESSAGE =
             "Google would connect a different account than last time, so Oumatjie did not sign you in. " +
                 "Tap Continue with Google to choose your account."
