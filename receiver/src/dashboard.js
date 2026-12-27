@@ -1,6 +1,5 @@
 // The private side: a plain list of problems, for the one person who receives the reports.
 // The full dashboard is a later milestone (O3).
-import { isAllowedVisitor } from './access.js';
 import { TITLES } from './alerts.js';
 import { dayOf, deletePhone, endSharing } from './common.js';
 import { createSetupCode } from './setup-codes.js';
@@ -13,14 +12,7 @@ const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-export default {
-  async fetch(request, env) {
-    if (!await isAllowedVisitor(request, env, Date.now())) return new Response('Not allowed', { status: 403 });
-    return handle(request, env, Date.now());
-  },
-};
-
-/** Everything behind the door. Only call this for a visitor who was let in. */
+/** It lets everybody in, so it must only ever be served on the owner's own computer (dev/problems.mjs). */
 export async function handle(request, env, now) {
   const url = new URL(request.url);
   if (request.method === 'GET' && url.pathname === '/') return html(await home(env, now));

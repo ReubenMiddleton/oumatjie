@@ -40,7 +40,6 @@ export async function receiver() {
     },
     ALERT_TO: 'developer@example.com',
     ALERT_FROM: 'alerts@example.com',
-    DASHBOARD_URL: 'https://problems.example.com',
   };
   const call = (method, path, { key, body } = {}) => ingest.fetch(new Request(`https://reports.example.com${path}`, {
     method,

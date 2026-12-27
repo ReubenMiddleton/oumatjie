@@ -5,7 +5,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "local": "node dev/local.mjs",
-    "deploy": "wrangler deploy -c wrangler.ingest.jsonc && wrangler deploy -c wrangler.dashboard.jsonc"
+    "problems": "node dev/problems.mjs",
+    "deploy": "wrangler deploy -c wrangler.ingest.jsonc"
   },
   "devDependencies": {
     "wrangler": "4.177.0"

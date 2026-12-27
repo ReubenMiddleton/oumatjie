@@ -1,0 +1,16 @@
+{
+  // For dev/problems.mjs, which shows the problem list on this computer only. Never deployed.
+  "name": "oumatjie-problems",
+  "send_metrics": false,
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "oumatjie-reports", "database_id": "SET-WHEN-CREATED", "remote": true }
+  ],
+  "env": {
+    "test": {
+      "d1_databases": [
+        { "binding": "DB", "database_name": "oumatjie-reports-test", "database_id": "91277c4e-0a65-413e-93bf-ac4b3efb7586", "remote": true }
+      ]
+    }
+  }
+}

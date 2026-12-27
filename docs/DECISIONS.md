@@ -11,6 +11,28 @@ way while building it, and what's still open. Newest entries at the top of each 
 - **Gap** — known-incomplete, deliberately deferred, or unverifiable in the current
   environment. Not a bug list — a "here's what 'done' doesn't cover yet" list.
 
+## Verification summary (2026-12-27, problem reports on Cloudflare)
+
+Run with made-up reports against a separate test copy: its own receiver and EU database, on the free plan. The
+live receiver is not deployed, and real reports are off. 49 receiver tests pass.
+
+- **The receiver refuses** wrong, expired, used and locked setup codes, all 18 badly formed examples, oversized
+  reports, unknown keys and reports in another phone's name. A key cannot read anything back.
+- **Alerts arrive** in the owner's inbox and pass SPF, DKIM and DMARC. Six went out for seven problems on one
+  day: one was held by the daily limit, and the urgent one got through. The same crash three times gave one report
+  and one email.
+- **The hourly job** deleted a report of 91 days and kept one of 89, removed an expired code and an old consent
+  record, sent an email that had failed, and noticed a silent phone.
+- **The app, release version**, on `emulator-5558`: a crash arrived about 10 seconds after reopening, and one from
+  while it was offline about 4 seconds after reconnecting. "Stop and delete" left only the key's hash and the
+  consent record.
+- **The problem list** opens only as `localhost` on the owner's computer. Forged names and other websites are
+  refused. While it is open, Wrangler runs a temporary connector on the account to reach the database.
+- **The domain**: DNSSEC validates, and DMARC is `p=reject`. The website's records are unchanged.
+- **Not proven**: the daily report being sent overnight; that Cloudflare's backups are gone after 7 days; a build
+  signed with the release key; a phone that is really full; a physical phone or another Android version; and
+  TalkBack heard aloud on the new screens.
+
 ## Verification summary (2026-12-26, problem reports)
 
 Run on `emulator-5558` (Android 16) with the Gmail test account, AI off, against the receiver running on the
@@ -27,12 +49,10 @@ are clean; debug and release builds succeed. The only crashes and freezes were t
 - **Fixed**: saving a file twice failed on Windows, which broke 21 unit tests there. Android was not affected.
 - **How opening is counted**: coming back within five minutes of leaving is the same visit, even when Android
   had closed the app in between.
-- **Launch time**: the work added before the first screen takes about 14 ms with sharing on and 12 ms with it
-  off (release build). Whole launches vary too much here to confirm the 20 ms target: medians were 1591 ms on
-  and 1528 ms off (release, 24 each), and 3599 ms and 3331 ms (debug, 10 each).
-- **Not proven**: the real Cloudflare receiver, its database, emails and sign-in; a release build sending a
-  report; the daily report being sent overnight; a phone that is really full; a physical phone or another
-  Android version; and TalkBack heard aloud on the new screens.
+- **Launch time**: tracing shows the new code takes under 1 ms of the main thread before the first screen. An
+  earlier figure here, 12 to 14 ms, was wrong. Whole launches vary too much on this emulator to compare builds:
+  the same build differed from itself by 120 ms. Measure again on a real phone before the family release.
+- **Not proven then**: see the summary of 2026-12-27 above for what is still open.
 
 ## Verification summary (2026-12-26, real Gmail)
 
@@ -230,6 +250,10 @@ are later milestones and are not built.
   still be reported; WorkManager is started on first use instead of with the app; release builds are no longer
   obfuscated (still shrunk), which keeps crash locations readable without storing a mapping. The code is public.
 - **Freezes come from Android's own record**, which exists from Android 11. Older phones report crashes only.
+- **The problem list opens only on the owner's computer** (2026-12-27). Cloudflare's ready-made sign-in asks for
+  a payment card even when free, which the owner declined, and a sign-in of our own would need upkeep. So the
+  page runs locally and reads the database through the owner's Cloudflare sign-in. The cost: it cannot be opened
+  from a phone. Alert emails still can.
 - **Not a welfare check.** No report can mean a flat battery or a holiday. The alert and the page say so.
 
 South African law (POPIA) was looked at for this, because that is where the first user lives. It is not legal

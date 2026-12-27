@@ -5,11 +5,26 @@
   "send_metrics": false,
   "compatibility_date": "2026-12-01",
   "preview_urls": false,
+  "workers_dev": false,
+  // Built into the app, so this address must stay the same.
+  "routes": [{ "pattern": "reports.oumatjie.com", "custom_domain": true }],
   // Request logs would hold the phone's internet address.
   "observability": { "enabled": false },
   "triggers": { "crons": ["17 * * * *"] },
   "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [
     { "binding": "DB", "database_name": "oumatjie-reports", "database_id": "SET-WHEN-CREATED", "migrations_dir": "migrations" }
-  ]
+  ],
+  // For made-up reports only (dev/remote-check.mjs). Nothing here is shared with the live receiver.
+  "env": {
+    "test": {
+      "name": "oumatjie-reports-test",
+      "workers_dev": true,
+      "routes": [],
+      "send_email": [{ "name": "EMAIL" }],
+      "d1_databases": [
+        { "binding": "DB", "database_name": "oumatjie-reports-test", "database_id": "91277c4e-0a65-413e-93bf-ac4b3efb7586", "migrations_dir": "migrations" }
+      ]
+    }
+  }
 }

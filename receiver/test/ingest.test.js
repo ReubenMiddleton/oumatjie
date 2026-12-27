@@ -61,7 +61,7 @@ test('a problem is stored and emailed without any detail', async () => {
     to: 'developer@example.com',
     from: 'alerts@example.com',
     subject: 'Oumatjie crashed',
-    text: 'Oumatjie crashed.\n\nSee https://problems.example.com\n',
+    text: 'Oumatjie crashed.\n\nThe problem list on your computer has the details.\n',
   });
 });
 

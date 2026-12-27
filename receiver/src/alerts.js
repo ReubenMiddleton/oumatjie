@@ -43,7 +43,7 @@ async function email(env, alert, now) {
         from: env.ALERT_FROM,
         subject: TITLES[alert.code],
         // No detail: an email outlives the reports and is outside anyone's deletion button.
-        text: `${TITLES[alert.code]}.\n\nSee ${env.DASHBOARD_URL}\n`,
+        text: `${TITLES[alert.code]}.\n\nThe problem list on your computer has the details.\n`,
       });
     } catch {
       result = 'failed';

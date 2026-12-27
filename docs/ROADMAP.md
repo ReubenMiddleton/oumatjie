@@ -20,7 +20,15 @@ back is no longer under the status bar, and large text is no longer cut off in b
 
 ## Problem reports and usability (2026-12-26)
 
-- **Built, not deployed**: the recorder, consent, receiver and alerts (see DECISIONS.md, "Problem reports").
+- **Built, and passed on a test copy on Cloudflare** (2026-12-27): the recorder, consent, receiver and alerts
+  (see DECISIONS.md, "Problem reports").
+- **Domain ready**: `oumatjie.com` uses Cloudflare's DNS on the free plan, with DNSSEC and alert emails on.
+  GoDaddy is still the registrar, and its placeholder page is still up. `www.oumatjie.com` shows a certificate
+  warning, because GoDaddy's certificate leaves it out; our own website will fix that.
+- **Next**: final privacy and consent wording, then the live receiver. Real reports stay off until then.
+- **Planned addresses**: `reports.` for the receiver, `oumatjie.com` for the website, and `app.` for the web app.
+  Each is deployed separately. The problem list opens only on the owner's computer (see DECISIONS.md), and a
+  developer dashboard that is online would need its own sign-in first.
 - **Later, not approved yet**: usability analytics, friction analysis and a full developer dashboard, then
   comparisons between versions. The same rules hold: opt-in, no content, findings are hypotheses, and the
   app never changes itself because of them.
